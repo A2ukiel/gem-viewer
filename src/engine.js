@@ -5,7 +5,7 @@
  */
 import { CUTS, planeDataOf } from './cuts.js';
 import { STONES, MATERIAL_TYPES, MATERIAL_CODE } from './stones.js';
-import { INCLUSION_RECIPES, CUSTOM_UNIFIED_RECIPE } from './inclusions.js';
+import { INCLUSION_RECIPES } from './inclusions.js';
 import { SPECTRAL_RGB, PRESETS, cloneParams, lerpParams } from './lighting.js';
 import {
   CUSTOM_EFFECTS,
@@ -107,7 +107,7 @@ export function createEngine(canvas, opts, shaders) {
   });
 
   const gemPrograms = {};
-  let prog = null, U = null, aPos = -1;
+  let prog = null, U = null, aPos = -1, currentProgramKey = '';
   let pendingProgram = null;
   let precompileProgram = null;
   let precompileAt = 0;
@@ -204,6 +204,7 @@ export function createEngine(canvas, opts, shaders) {
     prog = gp.prog;
     U = gp.U;
     aPos = gp.aPos;
+    currentProgramKey = gp.key || '';
     gl.useProgram(prog);
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.enableVertexAttribArray(aPos);
@@ -229,7 +230,6 @@ export function createEngine(canvas, opts, shaders) {
 
   function programKeyFor(stone) {
     const isCustomStone = stone.materialType === 'custom';
-    const unifiedCustom = isCustomStone && !softwareGL;
     const customCfg = isCustomStone && stone.custom ? stone.custom : defaultCustomConfig();
     if (!isCustomStone) {
       if (stone.materialType === 'faceted-transparent' || INCLUSION_RECIPES[stone.inclusion || stone.key]) {
@@ -237,11 +237,10 @@ export function createEngine(canvas, opts, shaders) {
       }
       return 'polished-' + shaderCodeOf(stone);
     }
-    if (unifiedCustom) return 'custom-unified';
     const shapePolished = customCfg.shape === 'cabochon' || customCfg.shape === 'sphere';
-    const swCategory = stone.baseShaderCode > 0
+    const cat = stone.baseShaderCode > 0
       ? (shapePolished ? 'Cp' : 'Cf') : (shapePolished ? 'B' : 'A');
-    return 'custom-' + swCategory + '-' + customCfg.pattern + '-'
+    return 'custom-' + cat + '-' + customCfg.pattern + '-'
       + stone.baseShaderCode + '-' + customCfg.effects.slice().sort().join('.');
   }
 
@@ -304,14 +303,12 @@ export function createEngine(canvas, opts, shaders) {
       recipe = { inclBody: 'return vec3(0.0, 0.0, 1.0);', crackBody: '' };
     }
     const isCustomStone = stone.materialType === 'custom';
-    const unifiedCustom = isCustomStone && !softwareGL;
     const customCfg = isCustomStone && stone.custom ? stone.custom : defaultCustomConfig();
-    if (unifiedCustom) recipe = CUSTOM_UNIFIED_RECIPE;
 
-    let swCategory = '';
-    if (isCustomStone && !unifiedCustom) {
+    let customCat = '';
+    if (isCustomStone) {
       const shapePolished = customCfg.shape === 'cabochon' || customCfg.shape === 'sphere';
-      swCategory = stone.baseShaderCode > 0
+      customCat = stone.baseShaderCode > 0
         ? (shapePolished ? 'Cp' : 'Cf') : (shapePolished ? 'B' : 'A');
     }
     const programKey = programKeyFor(stone);
@@ -328,32 +325,28 @@ export function createEngine(canvas, opts, shaders) {
         if (envMap.isFloat) defines += '#define ENV_HDR_FLOAT\n';
       }
       if (hdrOutEnabled) defines += '#define HDR_OUT\n';
-      if (isCustomStone && !unifiedCustom) {
-        defines += '#define SW_SIMPLE_ENV\n';
-        if (swCategory === 'A') {
+      if (isCustomStone) {
+        // 選んだベース・形状・模様・効果だけをコンパイルしてカスタムの生成を軽量化する。
+        // 実機GPUではフル品質の環境マップ／マイクロベベルを維持する
+        if (softwareGL) defines += '#define SW_SIMPLE_ENV\n';
+        if (customCat === 'A') {
           defines += '#define SW_TRACE_ONLY\n#define SW_FACETED_ENTRY\n';
-        } else if (swCategory === 'B') {
+        } else if (customCat === 'B') {
           defines += '#define SW_POLISHED_ONLY\n#define SW_POLISHED_ENTRY\n';
         } else {
           defines += '#define SW_POLISHED_ONLY\n#define SW_OPAQUE_ONLY\n'
-            + (swCategory === 'Cp' ? '#define SW_POLISHED_ENTRY\n' : '#define SW_FACETED_ENTRY\n');
+            + (customCat === 'Cp' ? '#define SW_POLISHED_ENTRY\n' : '#define SW_FACETED_ENTRY\n');
         }
         if (stone.baseShaderCode > 0) defines += `#define SHADE_${stone.baseShaderCode}\n`;
         const patCode = customCatalogEntry(CUSTOM_PATTERNS, customCfg.pattern, '模様').code;
         if (patCode > 0) defines += `#define PATTERN_${patCode}\n`;
         customCfg.effects.forEach((k) => { defines += `#define EFFECT_${k.toUpperCase()}\n`; });
-      } else if (!isCustomStone && stone.materialType === 'faceted-transparent') {
+      } else if (stone.materialType === 'faceted-transparent') {
         // 既存の透明ファセット石は SHADE_1..12 を使わないため除外
-      } else if (!isCustomStone) {
+      } else {
         defines += '#define SW_POLISHED_ONLY\n#define SW_OPAQUE_ONLY\n#define SW_POLISHED_ENTRY\n';
         const ownCode = shaderCodeOf(stone);
         if (ownCode > 0) defines += `#define SHADE_${ownCode}\n`;
-      } else {
-        for (let dc = 1; dc <= 12; dc++) defines += `#define SHADE_${dc}\n`;
-        if (unifiedCustom) {
-          for (let pc = 1; pc <= 7; pc++) defines += `#define PATTERN_${pc}\n`;
-          CUSTOM_EFFECTS.forEach((ef) => { defines += `#define EFFECT_${ef.key.toUpperCase()}\n`; });
-        }
       }
       if (softwareGL && isCustomStone) {
         defines = '#pragma optimize(off)\n' + defines;
@@ -369,7 +362,7 @@ export function createEngine(canvas, opts, shaders) {
       const fragShader = compile(gl.FRAGMENT_SHADER, fragSrc, asyncCompile);
       gl.attachShader(p, fragShader);
       gl.linkProgram(p);
-      const built = { prog: p, U: null, aPos: -1, ready: false, shaders: [vertShader, fragShader] };
+      const built = { key: programKey, prog: p, U: null, aPos: -1, ready: false, shaders: [vertShader, fragShader] };
       gemPrograms[programKey] = built;
       return built;
     }
@@ -1006,6 +999,34 @@ export function createEngine(canvas, opts, shaders) {
         uploadStone();
       });
       return copyCustomConfig(state.custom);
+    },
+    updateCustomParams(partial) {
+      // 色味・色相・屈折率・分散などシェーダ構造を変えないパラメータを0msで即時反映
+      const next = normalizeCustom(partial || {}, state.custom);
+      const nextStone = buildCustomStone(next);
+      state.custom = next;
+      state.customStone = nextStone;
+      if (STONES[state.stone].key === 'custom' && !pendingProgram && prog) {
+        if (programKeyFor(nextStone) === currentProgramKey) {
+          dirty = true;
+          uploadStone();
+        }
+      }
+      return copyCustomConfig(state.custom);
+    },
+    getCustomProgramKey(partial) {
+      const cfg = normalizeCustom(partial || {}, state.custom);
+      return programKeyFor(buildCustomStone(cfg));
+    },
+    precompileCustom(partial) {
+      if (!parallelCompile || softwareGL) return false;
+      const cfg = normalizeCustom(partial || {}, state.custom);
+      const target = buildCustomStone(cfg);
+      const key = programKeyFor(target);
+      if (gemPrograms[key] && (gemPrograms[key].ready || gemPrograms[key].prog)) return true;
+      if (precompileProgram || pendingProgram) return false;
+      useGemProgram(target, null, true);
+      return true;
     },
     getCustom() { return copyCustomConfig(state.custom); },
     setLighting(keyOrIndex, lightOpts) {

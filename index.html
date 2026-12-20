@@ -65,11 +65,67 @@
 
   .panel {
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 3;
-    display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
-    gap: 10px 20px;
-    padding: 14px 20px calc(14px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
-    background: linear-gradient(to top, rgba(5,7,12,.92), rgba(5,7,12,.72) 70%, rgba(5,7,12,0));
+    display: flex; flex-direction: column; align-items: center;
+    gap: 8px;
+    padding: 8px 14px calc(10px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+    pointer-events: none;
   }
+  .panel > * { pointer-events: auto; }
+  .dock {
+    position: relative;
+    display: flex; align-items: center; justify-content: center; flex-wrap: nowrap;
+    gap: 8px; max-width: min(100%, 760px);
+    padding: 6px 8px; border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, .12);
+    border-color: color-mix(in srgb, var(--accent) 32%, rgba(255, 255, 255, .10));
+    background: rgba(7, 10, 17, .82);
+    box-shadow: 0 12px 34px rgba(0, 0, 0, .48);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+  }
+  .dock .seg button { padding: 7px 12px; min-height: 36px; font-size: 12px; }
+  .dock .btn { padding: 7px 12px; min-height: 36px; font-size: 12px; }
+  .dock .btn[hidden], .dock .group[hidden] { display: none; }
+  .btn-icon { min-width: 36px; padding: 7px 10px !important; }
+  .dock-divider {
+    width: 1px; height: 22px; background: rgba(255, 255, 255, .14); flex: 0 0 auto;
+  }
+  .btn-primary {
+    border-color: var(--accent) !important;
+    background: color-mix(in srgb, var(--accent-bg) 95%, var(--accent) 28%) !important;
+    color: #fffaf0 !important;
+    font-weight: 500;
+  }
+  .control-sheet {
+    width: min(640px, calc(100vw - 24px));
+    max-height: min(44dvh, 360px); overflow-y: auto; overscroll-behavior: contain;
+    border: 1px solid rgba(201,168,106,.34);
+    border-color: color-mix(in srgb, var(--accent) 36%, rgba(255,255,255,.08));
+    border-radius: 18px; padding: 10px 14px 12px;
+    background: rgba(7, 10, 17, .90);
+    box-shadow: 0 18px 50px rgba(0,0,0,.48);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+  }
+  .control-sheet[hidden] { display: none; }
+  .sheet-tabs {
+    display: flex; gap: 6px; margin-bottom: 10px;
+    border-bottom: 1px solid rgba(255, 255, 255, .08); padding-bottom: 8px;
+    overflow-x: auto; scrollbar-width: none;
+  }
+  .sheet-tabs::-webkit-scrollbar { display: none; }
+  .sheet-tab {
+    appearance: none; border: 1px solid transparent; border-radius: 999px;
+    background: transparent; color: #a9a28f;
+    font: inherit; font-size: 12px; letter-spacing: .08em;
+    padding: 6px 12px; min-height: 32px; cursor: pointer; white-space: nowrap;
+  }
+  .sheet-tab[aria-selected="true"] {
+    border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+    background: var(--accent-bg); color: #fff8ec;
+  }
+  .sheet-pane { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 18px; min-height: 44px; }
+  .sheet-pane[hidden] { display: none; }
   .group { display: flex; align-items: center; gap: 8px; }
   .group .label { font-size: 11.5px; letter-spacing: .16em; color: #a79f8c; white-space: nowrap; }
   .seg {
@@ -195,18 +251,29 @@
   }
 
   .custom-panel {
-    flex: 1 1 100%; order: -1;
-    max-height: min(44dvh, 440px); overflow-y: auto; overscroll-behavior: contain;
+    width: min(760px, calc(100vw - 24px));
+    max-height: min(68dvh, 560px); overflow-y: auto; overscroll-behavior: contain;
     border: 1px solid rgba(201,168,106,.34);
-    border-color: color-mix(in srgb, var(--accent) 38%, transparent);
-    border-radius: 18px; padding: 12px 14px 13px;
+    border-color: color-mix(in srgb, var(--accent) 40%, rgba(255,255,255,.10));
+    border-radius: 20px; padding: 14px 16px 14px;
     background: rgba(7, 10, 17, .94);
-    box-shadow: 0 18px 50px rgba(0,0,0,.45);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
+    box-shadow: 0 22px 60px rgba(0,0,0,.58);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
     text-align: left;
   }
   .custom-panel[hidden] { display: none; }
+  .custom-footer {
+    position: sticky; bottom: -14px;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 8px 12px; margin: 12px -16px -14px; padding: 11px 16px;
+    border-top: 1px solid rgba(255, 255, 255, .10);
+    background: rgba(7, 10, 17, .96);
+    border-radius: 0 0 20px 20px;
+  }
+  .custom-status { font-size: 11.5px; color: #a9a28f; letter-spacing: .04em; }
+  .custom-status.is-dirty { color: var(--accent); }
+  .custom-footer-actions { display: flex; gap: 8px; margin-left: auto; }
   .custom-head {
     display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
     margin-bottom: 10px;
@@ -379,23 +446,32 @@
     .caption .spec-note { display: none; }
     .hint { display: none; }
     .panel {
-      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 7px 10px; align-items: center;
-      padding: 10px 12px calc(10px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+      padding: 6px 8px calc(8px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+      gap: 6px;
     }
+    .dock {
+      width: calc(100vw - 16px); max-width: 100%;
+      justify-content: space-between; gap: 4px; padding: 5px 6px;
+    }
+    .dock .seg button { padding: 6px 8px; min-height: 36px; font-size: 11px; letter-spacing: .02em; }
+    .dock .btn { padding: 6px 9px; min-height: 36px; font-size: 11px; letter-spacing: .02em; }
+    .dock-divider { display: none; }
+    .dock #stoneToggleLabel { max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .dock #pauseLabel, .dock #resetLabel { display: none; }
+    .control-sheet {
+      width: calc(100vw - 16px); max-height: min(46dvh, 340px);
+      padding: 9px 11px 11px; border-radius: 16px;
+    }
+    .sheet-pane { gap: 8px 12px; }
     .group { justify-content: center; min-width: 0; gap: 6px; }
-    .group.cut { grid-column: 1 / -1; }
-    .group.actions { grid-column: 1 / -1; gap: 6px; }
-    .group.actions .btn { padding: 7px 9px; font-size: 11.5px; }
     .group .label { font-size: 10.5px; letter-spacing: .04em; }
-    input[type="range"] { width: 70px; height: 34px; }
-    .seg button { padding: 6px 7px; min-height: 34px; font-size: 11.5px; letter-spacing: .02em; }
-    .group.cut .seg button { padding: 6px 5px; font-size: 11px; }
-    .btn { padding: 7px 13px; min-height: 34px; }
-    .stone-toggle { padding: 7px 10px; }
-    .seg, .btn { background: rgba(5, 7, 12, .55); }
+    input[type="range"] { width: 92px; height: 34px; }
+    .angle-slider input[type="range"] { width: 78px; }
+    .seg button { padding: 6px 9px; min-height: 34px; font-size: 11.5px; letter-spacing: .02em; }
+    .btn { padding: 7px 12px; min-height: 34px; }
+    .stone-toggle { padding: 6px 8px; }
     .stone-menu {
-      width: calc(100vw - 20px); max-height: min(58dvh, 480px);
+      width: calc(100vw - 16px); max-height: min(58dvh, 480px);
       gap: 5px; padding: 8px; border-radius: 16px;
       grid-template-columns: repeat(4, minmax(0, 1fr));
     }
@@ -404,9 +480,10 @@
       word-break: keep-all;
     }
     .custom-panel {
-      grid-column: 1 / -1; max-height: min(32dvh, 300px);
-      padding: 10px 11px 11px; border-radius: 16px;
+      width: calc(100vw - 16px); max-height: min(64dvh, 480px);
+      padding: 12px 12px 12px; border-radius: 16px;
     }
+    .custom-footer { margin: 10px -12px -12px; padding: 10px 12px; bottom: -12px; border-radius: 0 0 16px 16px; }
     .custom-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px 12px; }
     .custom-field.wide { grid-column: 1 / -1; }
     .custom-presets { margin-left: 0; }
@@ -427,14 +504,14 @@
   </div>
 </header>
 
-<div class="version">12月20日版4 ・ 全23種＋カスタム</div>
+<div class="version">12月20日版5 ・ 全23種＋カスタム</div>
 <div class="hint">ドラッグ／矢印・WASDでX・Y回転（Shift+ドラッグ／Q・EでZ回転）<br>ホイール／＋−で拡大・ダブルクリック／Rでリセット<br>Spaceで停止・[ ]で石種・1–4でカット・Lで照明</div>
 
 <div class="panel" role="group" aria-label="表示の調整">
-  <section class="custom-panel" id="customPanel" aria-label="カスタム石のパラメータ" hidden>
+  <section class="custom-panel" id="customPanel" aria-label="カスタム石の設計" hidden>
     <div class="custom-head">
-      <span class="custom-title">カスタム石</span>
-      <span class="custom-note">ベース・形状・効果・模様を組み合わせます。下の「効果の強さ」「模様の量」も効きます</span>
+      <span class="custom-title">カスタム石を設計</span>
+      <span class="custom-note">要素を選んで「宝石を生成」で必要なシェーダだけ読み込みます</span>
       <div class="custom-presets" role="group" aria-label="組み合わせの例">
         <button class="btn" type="button" data-preset="diamond-opal">ダイヤ＋遊色</button>
         <button class="btn" type="button" data-preset="sapphire-band">サファイア＋帯</button>
@@ -466,107 +543,136 @@
         <div class="chips" id="customPattern" role="group" aria-labelledby="customPatternLabel"></div>
       </div>
       <div class="custom-field">
-        <label class="field-label" for="customTint">色味</label>
+        <label class="field-label" for="customTint">色味（即時反映）</label>
         <select id="customTint" aria-label="色味プリセットを選ぶ"></select>
       </div>
       <div class="custom-field">
-        <label class="field-label" for="customHue">色相</label>
+        <label class="field-label" for="customHue">色相（即時反映）</label>
         <div class="custom-slider">
           <input id="customHue" type="range" min="-180" max="180" step="1" value="0" />
           <output id="customHueOut" for="customHue">0°</output>
         </div>
       </div>
       <div class="custom-field">
-        <label class="field-label" for="customIor">屈折率</label>
+        <label class="field-label" for="customIor">屈折率（即時反映）</label>
         <div class="custom-slider">
           <input id="customIor" type="range" min="1.30" max="2.60" step="0.001" value="2.417" />
           <output id="customIorOut" for="customIor">2.417</output>
         </div>
       </div>
       <div class="custom-field">
-        <label class="field-label" for="customDispersion">分散</label>
+        <label class="field-label" for="customDispersion">分散（即時反映）</label>
         <div class="custom-slider">
           <input id="customDispersion" type="range" min="0" max="0.08" step="0.001" value="0.044" />
           <output id="customDispersionOut" for="customDispersion">0.044</output>
         </div>
       </div>
     </div>
+    <div class="custom-footer">
+      <span class="custom-status" id="customStatus">要素を選んで生成してください</span>
+      <div class="custom-footer-actions">
+        <button class="btn" id="customCloseBtn" type="button" hidden>閉じる</button>
+        <button class="btn btn-primary" id="customGenerateBtn" type="button">宝石を生成</button>
+      </div>
+    </div>
   </section>
-  <div class="group cut">
-    <span class="label">カット</span>
-    <div class="seg" id="cutSeg">
-      <button type="button" data-cut="round" aria-pressed="false" title="ラウンド (1)" disabled>ラウンド</button>
-      <button type="button" data-cut="emerald" aria-pressed="false" title="エメラルド (2)" disabled>エメラルド</button>
-      <button type="button" data-cut="princess" aria-pressed="false" title="プリンセス (3)" disabled>プリンセス</button>
-      <button type="button" data-cut="cabochon" aria-pressed="true" title="カボション (4)">カボション</button>
-      <button type="button" data-cut="sphere" aria-pressed="false" title="球体 (5)" class="cut-sphere" id="cutSphereBtn" hidden>球体</button>
+
+  <section class="control-sheet" id="controlSheet" aria-label="詳細設定" hidden>
+    <div class="sheet-tabs" id="sheetTabs" role="tablist" aria-label="設定カテゴリ">
+      <button class="sheet-tab" type="button" role="tab" data-tab="cut" aria-selected="true">カット・他</button>
+      <button class="sheet-tab" type="button" role="tab" data-tab="light" aria-selected="false">光・表示</button>
+      <button class="sheet-tab" type="button" role="tab" data-tab="tune" aria-selected="false">調整</button>
+      <button class="sheet-tab" type="button" role="tab" data-tab="angle" aria-selected="false">角度</button>
     </div>
-  </div>
-  <div class="group stone-picker">
-    <span class="label">石種</span>
-    <button class="btn stone-toggle" id="stoneToggle" type="button"
-      title="石種メニュー (M) ／ 前後 ([ ])"
-      aria-haspopup="true" aria-expanded="false" aria-controls="stoneMenu"
-      aria-label="石種を選ぶ。現在はオパール">
-      <span class="stone-dot" id="stoneDot" aria-hidden="true"></span>
-      <span id="stoneToggleLabel">オパール</span>
-      <span class="chevron" aria-hidden="true">▴</span>
-    </button>
-  </div>
+    <div class="sheet-pane" data-pane="cut" role="tabpanel">
+      <div class="group cut">
+        <span class="label">カット</span>
+        <div class="seg" id="cutSeg">
+          <button type="button" data-cut="round" aria-pressed="false" title="ラウンド (1)" disabled>ラウンド</button>
+          <button type="button" data-cut="emerald" aria-pressed="false" title="エメラルド (2)" disabled>エメラルド</button>
+          <button type="button" data-cut="princess" aria-pressed="false" title="プリンセス (3)" disabled>プリンセス</button>
+          <button type="button" data-cut="cabochon" aria-pressed="true" title="カボション (4)">カボション</button>
+          <button type="button" data-cut="sphere" aria-pressed="false" title="球体 (5)" class="cut-sphere" id="cutSphereBtn" hidden>球体</button>
+        </div>
+      </div>
+      <div class="group">
+        <button class="btn" id="newIndividualBtn" type="button" title="新しい個体 (N)">新しい個体</button>
+        <button class="btn" id="libraryBtn" type="button">ライブラリ</button>
+      </div>
+    </div>
+    <div class="sheet-pane" data-pane="light" role="tabpanel" hidden>
+      <div class="group">
+        <span class="label">照明</span>
+        <div class="seg" id="lightingSeg">
+          <button type="button" data-lighting="spot" aria-pressed="true" title="スポット (Lで切替)">スポット</button>
+          <button type="button" data-lighting="daylight" aria-pressed="false" title="昼光 (Lで切替)">昼光</button>
+          <button type="button" data-lighting="sunset" aria-pressed="false" title="夕景 (Lで切替)">夕景</button>
+        </div>
+      </div>
+      <div class="group">
+        <span class="label">トーン</span>
+        <div class="seg" id="tonemapSeg">
+          <button type="button" data-tonemap="agx" aria-pressed="true" title="AgX（美観・商業写真）：ソフト吸収・死角救済・追従キッカー・スターグレア">AgX</button>
+          <button type="button" data-tonemap="neutral" aria-pressed="false" title="忠実（物理寄り）：純Beer-Lambert吸収・救済オフ・Khronos PBR Neutral">忠実</button>
+        </div>
+      </div>
+    </div>
+    <div class="sheet-pane" data-pane="tune" role="tabpanel" hidden>
+      <div class="group slider">
+        <label class="label" id="fireLabel" for="dispersion">遊色</label>
+        <input id="dispersion" type="range" min="0" max="3" step="0.05" value="2.6" />
+        <output id="dispersionOut" for="dispersion">×2.6</output>
+      </div>
+      <div class="group slider">
+        <label class="label" for="speed">揺れ</label>
+        <input id="speed" type="range" min="0" max="2" step="0.05" value="0.55" />
+        <output id="speedOut" for="speed">0.55</output>
+      </div>
+      <div class="group slider">
+        <label class="label" id="inclusionLabel" for="inclusion">パッチ</label>
+        <input id="inclusion" type="range" min="0" max="2" step="0.05" value="1" />
+        <output id="inclusionOut" for="inclusion">×1.0</output>
+      </div>
+    </div>
+    <div class="sheet-pane" data-pane="angle" role="tabpanel" hidden>
+      <div class="group angles" aria-label="角度（360°回転）">
+        <label class="angle-slider" for="rotX"><span class="axis">X</span><input id="rotX" type="range" min="0" max="360" step="1" value="70" /><output id="rotXOut" for="rotX">70°</output></label>
+        <label class="angle-slider" for="rotY"><span class="axis">Y</span><input id="rotY" type="range" min="0" max="360" step="1" value="20" /><output id="rotYOut" for="rotY">20°</output></label>
+        <label class="angle-slider" for="rotZ"><span class="axis">Z</span><input id="rotZ" type="range" min="0" max="360" step="1" value="0" /><output id="rotZOut" for="rotZ">0°</output></label>
+      </div>
+    </div>
+  </section>
+
+  <nav class="dock" aria-label="メイン操作">
+    <div class="seg" id="modeSeg" role="group" aria-label="モード切替">
+      <button type="button" data-mode="view" aria-pressed="true">鑑賞</button>
+      <button type="button" data-mode="custom" aria-pressed="false">カスタム</button>
+    </div>
+    <span class="dock-divider" aria-hidden="true"></span>
+    <div class="group stone-picker" id="dockStoneGroup">
+      <button class="btn stone-toggle" id="stoneToggle" type="button"
+        title="石種メニュー (M) ／ 前後 ([ ])"
+        aria-haspopup="true" aria-expanded="false" aria-controls="stoneMenu"
+        aria-label="石種を選ぶ。現在はオパール">
+        <span class="stone-dot" id="stoneDot" aria-hidden="true"></span>
+        <span id="stoneToggleLabel">オパール</span>
+        <span class="chevron" aria-hidden="true">▴</span>
+      </button>
+    </div>
+    <button class="btn" id="customEditBtn" type="button" hidden>構成</button>
+    <button class="btn" id="sheetToggle" type="button" aria-expanded="false" aria-controls="controlSheet">調整 ▴</button>
+    <button class="btn btn-icon" id="pauseBtn" type="button" aria-pressed="false" title="一時停止／動かす (Space)" aria-label="一時停止／動かす"><span aria-hidden="true">⏸</span><span id="pauseLabel"> 停止</span></button>
+    <button class="btn btn-icon" id="resetBtn" type="button" title="視点リセット (R / ダブルクリック)" aria-label="視点リセット"><span aria-hidden="true">↺</span><span id="resetLabel"> リセット</span></button>
+  </nav>
   <div class="stone-menu" id="stoneMenu" role="group" aria-label="石種を選ぶ" hidden></div>
-  <div class="group">
-    <span class="label">照明</span>
-    <div class="seg" id="lightingSeg">
-      <button type="button" data-lighting="spot" aria-pressed="true" title="スポット (Lで切替)">スポット</button>
-      <button type="button" data-lighting="daylight" aria-pressed="false" title="昼光 (Lで切替)">昼光</button>
-      <button type="button" data-lighting="sunset" aria-pressed="false" title="夕景 (Lで切替)">夕景</button>
-    </div>
-  </div>
-  <div class="group">
-    <span class="label">トーン</span>
-    <div class="seg" id="tonemapSeg">
-      <button type="button" data-tonemap="agx" aria-pressed="true" title="AgX（美観・商業写真）：ソフト吸収・死角救済・追従キッカー・スターグレア">AgX</button>
-      <button type="button" data-tonemap="neutral" aria-pressed="false" title="忠実（物理寄り）：純Beer-Lambert吸収・救済オフ・Khronos PBR Neutral">忠実</button>
-    </div>
-  </div>
-  <div class="group slider">
-    <label class="label" id="fireLabel" for="dispersion">遊色</label>
-    <input id="dispersion" type="range" min="0" max="3" step="0.05" value="2.6" />
-    <output id="dispersionOut" for="dispersion">×2.6</output>
-  </div>
-  <div class="group slider">
-    <label class="label" for="speed">揺れ</label>
-    <input id="speed" type="range" min="0" max="2" step="0.05" value="0.55" />
-    <output id="speedOut" for="speed">0.55</output>
-  </div>
-  <div class="group slider">
-    <label class="label" id="inclusionLabel" for="inclusion">パッチ</label>
-    <input id="inclusion" type="range" min="0" max="2" step="0.05" value="1" />
-    <output id="inclusionOut" for="inclusion">×1.0</output>
-  </div>
-  <div class="group">
-    <button class="btn" id="newIndividualBtn" type="button" title="新しい個体 (N)">新しい個体</button>
-  </div>
-  <div class="group angles" aria-label="角度（360°回転）">
-    <span class="label">角度</span>
-    <label class="angle-slider" for="rotX"><span class="axis">X</span><input id="rotX" type="range" min="0" max="360" step="1" value="70" /><output id="rotXOut" for="rotX">70°</output></label>
-    <label class="angle-slider" for="rotY"><span class="axis">Y</span><input id="rotY" type="range" min="0" max="360" step="1" value="20" /><output id="rotYOut" for="rotY">20°</output></label>
-    <label class="angle-slider" for="rotZ"><span class="axis">Z</span><input id="rotZ" type="range" min="0" max="360" step="1" value="0" /><output id="rotZOut" for="rotZ">0°</output></label>
-  </div>
-  <div class="group actions">
-    <button class="btn" id="pauseBtn" type="button" aria-pressed="false" title="一時停止／動かす (Space)">一時停止</button>
-    <button class="btn" id="resetBtn" type="button" title="視点リセット (R / ダブルクリック)">視点リセット</button>
-    <button class="btn" id="libraryBtn" type="button">ライブラリ</button>
-  </div>
 </div>
 
 <dialog class="lib-dialog" id="libraryDialog" aria-labelledby="libraryTitle">
   <h2 id="libraryTitle">描画ライブラリ</h2>
-  <p>宝石の描画処理は単一ファイル <strong>gem-renderer.js</strong> に分離されています。
+  <p>宝石の描画処理は ES Modules（<strong>src/</strong>）と GLSL シェーダー（<strong>shaders/</strong>）に分離されています。
      カット平面生成・カボション／球体形状・石種パラメータ表・内包物レシピ・照明環境・
-     WebGL描画エンジン（光線追跡と波長評価、遊色とシャトヤンシー、台座・影・集光、
-     FXAA、解像度自動調整）・操作APIの層構成です。
-     このビューアのUIも、ライブラリのAPI経由で石種・カット・照明などを操作しています。</p>
+     WebGL2/HDR 描画エンジン（光線追跡と8波長分光吸収、ハイブリッド照明、AgX / Khronos PBR Neutral、
+     FXAA、解像度自動調整）・操作APIの層構成です。旧単一ファイル版 <code>assets/gem-renderer.js</code> も互換用に保持しています。</p>
   <pre>&lt;canvas id="gem" style="width:100%;height:100%;display:block"&gt;&lt;/canvas&gt;
 &lt;script src="gem-renderer.js"&gt;&lt;/script&gt;
 &lt;script&gt;
@@ -608,10 +714,9 @@
      （asterism）、模様のある不透明石（opaque-pattern）、半透明
      （translucent）、ガラス質（vitreous）、真珠層の干渉（nacreous）が
      実装済みです。不透明・半透明系はカット指定によらず形状が固定され、
-     真珠だけ本来の球体（ビーズ）で爪台座を付けず床の影だけを残し、
-     他はカボション形状で描かれます。地色と奥行き、視線と光源で変わる
-     方向性効果、模様、表面光沢、台座・影、個体シードの共通枠組みを
-     石種ごとに使い分けます。ファイアは
+     真珠だけ本来の球体（ビーズ）で描かれ、他はカボション形状で描かれます。
+     地色と奥行き、視線と光源で変わる方向性効果、模様、表面光沢、個体シードの
+     共通枠組みを石種ごとに使い分けます。ファイアは
      遊色・シラー・閃光・星・帯・干渉などの強さ、内包物はパッチ・繊維・
      模様の量として効きます。石種は透明系11種と不透明・半透明系12種です。</p>
   <p>これとは別に「カスタム」という枠があり、<strong>setCustom({...})</strong> で
@@ -624,9 +729,9 @@
      重ねられ、不透明ベースでも形状を自由に選べます。カスタムでは
      ファイアが効果の強さ、内包物が模様の量として効きます。
      現在の設定は getState().custom / getCustom() で取得できます。
-     カスタムは実機GPUでは組み合わせによらない単一プログラムで
-     描くため、ベース・効果・模様を切り替えても再コンパイルは
-     起きません（表示後に非同期で事前コンパイルされます）。</p>
+     カスタムは「宝石を生成」押下時に、選択されたベース・形状・模様・効果だけを
+     最小シェーダとしてコンパイルするため読み込みが軽量です。
+     色味・色相・屈折率・分散など数値のみの変更は再コンパイル不要で即時反映されます。</p>
   <div class="lib-actions">
     <a class="btn" href="assets/gem-renderer.js" download="gem-renderer.js">gem-renderer.js をダウンロード</a>
     <button class="btn" id="libraryCloseBtn" type="button">閉じる</button>
@@ -653,8 +758,8 @@
 
 <!-- ES Modules 構成（src/ + shaders/）。ビルド不要で GitHub Pages 上で直接動作 -->
 <script type="module">
-import { GemRenderer } from './src/index.js?v=20261220-xyz360';
-import { createGemLoading } from './src/loading.js?v=20261220-xyz360';
+import { GemRenderer } from './src/index.js?v=20261220-dock-custom';
+import { createGemLoading } from './src/loading.js?v=20261220-dock-custom';
 
 (function () {
   'use strict';
@@ -679,15 +784,18 @@ import { createGemLoading } from './src/loading.js?v=20261220-xyz360';
   var switchSeq = 0;
   function syncPause(playing) {
     if (playing === undefined && viewer) playing = viewer.getState().playing;
-    pauseBtn.textContent = playing ? '一時停止' : '動かす';
-    pauseBtn.setAttribute('aria-pressed', String(!playing));
+    var on = !!playing;
+    pauseBtn.setAttribute('aria-pressed', String(!on));
+    pauseBtn.firstElementChild.textContent = on ? '⏸' : '▶';
+    var lbl = document.getElementById('pauseLabel');
+    if (lbl) lbl.textContent = on ? ' 停止' : ' 再開';
   }
   try {
     viewer = await GemRenderer.createAsync(canvas, {
       stone: 'opal', cut: 'round', lighting: 'spot',
       fire: 2.6, sway: 0.55, inclusion: 1.0, pedestal: false, fitWindow: true,
       asyncInit: true,
-      shaderVersion: '20261220-xyz360',
+      shaderVersion: '20261220-dock-custom',
       onStateChange: function (st) { syncPause(st.playing); },
       // 非同期コンパイル完了時にキャプションとローディング表示を更新する
       onProgramChange: function (info) {
@@ -725,7 +833,20 @@ import { createGemLoading } from './src/loading.js?v=20261220-xyz360';
 
   var stoneMenu = document.getElementById('stoneMenu');
   var stoneToggle = document.getElementById('stoneToggle');
+  var dockStoneGroup = document.getElementById('dockStoneGroup');
+  var customEditBtn = document.getElementById('customEditBtn');
   var customPanel = document.getElementById('customPanel');
+  var customStatus = document.getElementById('customStatus');
+  var customGenerateBtn = document.getElementById('customGenerateBtn');
+  var customCloseBtn = document.getElementById('customCloseBtn');
+  var controlSheet = document.getElementById('controlSheet');
+  var sheetToggle = document.getElementById('sheetToggle');
+  var modeSeg = document.getElementById('modeSeg');
+
+  var uiMode = 'view'; // 'view' | 'custom'
+  var customGenerated = false;
+  var customDraft = viewer.getCustom();
+
   function labelOf(list, key) {
     for (var i = 0; i < list.length; i++) if (list[i].key === key) return list[i].label;
     return key;
@@ -733,8 +854,14 @@ import { createGemLoading } from './src/loading.js?v=20261220-xyz360';
   function baseStone(key) {
     return GemRenderer.stones.filter(function (st) { return st.key === key; })[0];
   }
+  function isCustomDraftDirty() {
+    if (!customGenerated) return true;
+    var activeKey = viewer.getCustomProgramKey(viewer.getCustom());
+    var draftKey = viewer.getCustomProgramKey(customDraft);
+    return activeKey !== draftKey || !viewer.getState().isCustom;
+  }
   function syncCustomUI() {
-    var cfg = viewer.getState().custom;
+    var cfg = customDraft;
     document.getElementById('customBase').value = cfg.base;
     document.querySelectorAll('#customShape button').forEach(function (b) {
       b.setAttribute('aria-pressed', String(b.dataset.shape === cfg.shape));
@@ -751,15 +878,77 @@ import { createGemLoading } from './src/loading.js?v=20261220-xyz360';
     document.getElementById('customHue').value = cfg.hue;
     document.getElementById('customHueOut').textContent = Math.round(cfg.hue) + '°';
     document.getElementById('customIor').value = cfg.ior;
-    document.getElementById('customIorOut').textContent = cfg.ior.toFixed(3);
+    document.getElementById('customIorOut').textContent = Number(cfg.ior).toFixed(3);
     document.getElementById('customDispersion').value = cfg.dispersion;
-    document.getElementById('customDispersionOut').textContent = cfg.dispersion.toFixed(3);
+    document.getElementById('customDispersionOut').textContent = Number(cfg.dispersion).toFixed(3);
+
+    var dirty = isCustomDraftDirty();
+    var ready = viewer.isProgramReady && viewer.isProgramReady('custom', cfg);
+    customCloseBtn.hidden = !customGenerated;
+    customStatus.classList.toggle('is-dirty', dirty);
+    if (!customGenerated) {
+      customStatus.textContent = ready
+        ? '準備済みです。「宝石を生成」ですぐ表示できます'
+        : '要素を選んで「宝石を生成」を押してください';
+      customGenerateBtn.textContent = '宝石を生成';
+    } else if (dirty) {
+      customStatus.textContent = ready
+        ? '構成を変更しました（準備済み・すぐ反映）'
+        : '構成を変更しました。「再生成して反映」で読み込みます';
+      customGenerateBtn.textContent = '再生成して反映';
+    } else {
+      customStatus.textContent = '反映済み（色・屈折率・分散は即時反映）';
+      customGenerateBtn.textContent = '表示へ戻る';
+    }
   }
+  function setSheetOpen(open) {
+    controlSheet.hidden = !open;
+    sheetToggle.setAttribute('aria-expanded', String(open));
+    sheetToggle.textContent = open ? '調整 ▾' : '調整 ▴';
+    if (open) {
+      setStoneMenuOpen(false);
+      customPanel.hidden = true;
+    }
+  }
+  function setCustomPanelOpen(open) {
+    customPanel.hidden = !open;
+    customEditBtn.setAttribute('aria-pressed', String(open));
+    if (open) {
+      setStoneMenuOpen(false);
+      setSheetOpen(false);
+      syncCustomUI();
+      if (viewer.precompileCustom) viewer.precompileCustom(customDraft);
+    }
+  }
+  function setMode(nextMode) {
+    uiMode = nextMode === 'custom' ? 'custom' : 'view';
+    syncSeg(modeSeg, 'mode', uiMode);
+    var inCustom = uiMode === 'custom';
+    dockStoneGroup.hidden = inCustom;
+    customEditBtn.hidden = !inCustom;
+    setStoneMenuOpen(false);
+    setSheetOpen(false);
+    if (inCustom) {
+      customDraft = viewer.getCustom();
+      if (!customGenerated || !viewer.getState().isCustom) {
+        // 遷移直後はシェーダをコンパイルせず設計画面だけ開く（裏で静かに準備）
+        setCustomPanelOpen(true);
+      } else {
+        setCustomPanelOpen(false);
+      }
+    } else {
+      setCustomPanelOpen(false);
+      if (viewer.getState().isCustom) {
+        switchStone(lastViewStoneKey || 'opal');
+      }
+    }
+  }
+  var lastViewStoneKey = viewer.getState().isCustom ? 'opal' : viewer.getState().stone;
   function syncCaption() {
     var state = viewer.getState();
     var stone = currentStone(), cut = currentCut();
     var isCustom = state.isCustom;
-    customPanel.hidden = !isCustom;
+    if (!isCustom) lastViewStoneKey = state.stone;
     document.getElementById('cutSphereBtn').hidden = !isCustom;
     if (isCustom) {
       var cfg = state.custom;
@@ -781,8 +970,8 @@ import { createGemLoading } from './src/loading.js?v=20261220-xyz360';
           + ' ・ 色味 ' + labelOf(GemRenderer.customTints, cfg.tint)
           + (cfg.hue ? ' ・ 色相 ' + Math.round(cfg.hue) + '°' : '')
       };
-      syncCustomUI();
     }
+    syncCustomUI();
     document.body.dataset.stone = stone.key;
     document.documentElement.style.setProperty('--accent', stone.accent);
     document.documentElement.style.setProperty('--accent-bg', stone.accentBg);
@@ -853,9 +1042,38 @@ import { createGemLoading } from './src/loading.js?v=20261220-xyz360';
   function setStoneMenuOpen(open) {
     stoneMenu.hidden = !open;
     stoneToggle.setAttribute('aria-expanded', String(open));
+    if (open) {
+      controlSheet.hidden = true;
+      sheetToggle.setAttribute('aria-expanded', 'false');
+      sheetToggle.textContent = '調整 ▴';
+      customPanel.hidden = true;
+      customEditBtn.setAttribute('aria-pressed', 'false');
+    }
   }
   stoneToggle.addEventListener('click', function () {
     setStoneMenuOpen(stoneMenu.hidden);
+  });
+  sheetToggle.addEventListener('click', function () {
+    setSheetOpen(controlSheet.hidden);
+  });
+  customEditBtn.addEventListener('click', function () {
+    setCustomPanelOpen(customPanel.hidden);
+  });
+  modeSeg.addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-mode]');
+    if (!btn) return;
+    setMode(btn.dataset.mode);
+  });
+  document.getElementById('sheetTabs').addEventListener('click', function (e) {
+    var tab = e.target.closest('button[data-tab]');
+    if (!tab) return;
+    var key = tab.dataset.tab;
+    document.querySelectorAll('#sheetTabs .sheet-tab').forEach(function (t) {
+      t.setAttribute('aria-selected', String(t.dataset.tab === key));
+    });
+    controlSheet.querySelectorAll('.sheet-pane').forEach(function (p) {
+      p.hidden = p.dataset.pane !== key;
+    });
   });
   function findStoneDef(keyOrIndex) {
     if (typeof keyOrIndex === 'number') return GemRenderer.stones[keyOrIndex];
@@ -866,6 +1084,18 @@ import { createGemLoading } from './src/loading.js?v=20261220-xyz360';
   }
   function switchStone(keyOrIndex, after) {
     var def = findStoneDef(keyOrIndex);
+    if (def && def.key === 'custom') {
+      if (after) after();
+      setMode('custom');
+      return;
+    }
+    if (uiMode !== 'view') {
+      uiMode = 'view';
+      syncSeg(modeSeg, 'mode', 'view');
+      dockStoneGroup.hidden = false;
+      customEditBtn.hidden = true;
+      customPanel.hidden = true;
+    }
     var mySeq = ++switchSeq;
     var ready = !viewer.isProgramReady || viewer.isProgramReady(keyOrIndex);
     if (ready) {
@@ -902,10 +1132,10 @@ import { createGemLoading } from './src/loading.js?v=20261220-xyz360';
   });
   document.addEventListener('keydown', function (e) {
     if (e.isComposing) return;
-    if (e.key === 'Escape' && !stoneMenu.hidden) {
-      setStoneMenuOpen(false);
-      stoneToggle.focus();
-      return;
+    if (e.key === 'Escape') {
+      if (!stoneMenu.hidden) { setStoneMenuOpen(false); stoneToggle.focus(); return; }
+      if (!controlSheet.hidden) { setSheetOpen(false); sheetToggle.focus(); return; }
+      if (!customPanel.hidden && customGenerated) { setCustomPanelOpen(false); return; }
     }
     if (!stoneMenu.hidden &&
         (e.key === 'ArrowLeft' || e.key === 'ArrowRight' ||
@@ -1014,59 +1244,94 @@ import { createGemLoading } from './src/loading.js?v=20261220-xyz360';
       patternBox.appendChild(b);
     });
   })();
-  function applyCustom(partial) {
-    var mySeq = ++switchSeq;
-    var ready = !viewer.isProgramReady || viewer.isProgramReady('custom', partial);
-    if (ready) {
-      viewer.setCustom(partial);
+  function updateDraft(patch, isNumericLive) {
+    Object.keys(patch).forEach(function (k) { customDraft[k] = patch[k]; });
+    // ベース石を変えたらその石の屈折率・分散も既定値に合わせる
+    if (patch.base) {
+      var bd = baseStone(patch.base);
+      if (bd) {
+        customDraft.ior = bd.ior;
+        customDraft.dispersion = bd.dispersion;
+      }
+    }
+    if (isNumericLive && customGenerated && !isCustomDraftDirty()) {
+      viewer.updateCustomParams(patch);
       syncCaption();
       return;
     }
-    var baseKey = (partial && partial.base) || viewer.getState().custom.base;
-    var baseDef = findStoneDef(baseKey);
+    syncCustomUI();
+    if (!isNumericLive && viewer.precompileCustom) {
+      viewer.precompileCustom(customDraft);
+    }
+  }
+  function generateCustom(partial) {
+    var targetCfg = partial ? Object.assign({}, customDraft, partial) : Object.assign({}, customDraft);
+    customDraft = targetCfg;
+    var mySeq = ++switchSeq;
+    var ready = !viewer.isProgramReady || viewer.isProgramReady('custom', targetCfg);
+    if (ready) {
+      viewer.setCustom(targetCfg);
+      customGenerated = true;
+      setCustomPanelOpen(false);
+      syncCaption();
+      return;
+    }
+    var baseDef = baseStone(targetCfg.base);
     GemLoading.wrap(function () {
       if (mySeq !== switchSeq) return;
-      viewer.setCustom(partial);
+      viewer.setCustom(targetCfg);
+      customGenerated = true;
+      setCustomPanelOpen(false);
       syncCaption();
     }, {
       mode: 'switch',
-      title: 'カスタム石を準備中',
-      detail: '初回のみ光学シェーダーをコンパイルしています…',
+      title: 'カスタム宝石を生成中',
+      detail: '選んだ要素だけの光学シェーダーを読み込んでいます…',
       accent: baseDef ? baseDef.accent : null,
       keepOpen: function () { return mySeq !== switchSeq || viewer.getState().compiling; }
     }).catch(function (err) { console.error(err); });
   }
+  customGenerateBtn.addEventListener('click', function () {
+    if (customGenerated && !isCustomDraftDirty()) {
+      setCustomPanelOpen(false);
+      return;
+    }
+    generateCustom();
+  });
+  customCloseBtn.addEventListener('click', function () {
+    setCustomPanelOpen(false);
+  });
   document.getElementById('customBase').addEventListener('change', function (e) {
-    applyCustom({ base: e.target.value });
+    updateDraft({ base: e.target.value }, false);
   });
   document.getElementById('customShape').addEventListener('click', function (e) {
     var btn = e.target.closest('button[data-shape]');
-    if (btn) applyCustom({ shape: btn.dataset.shape });
+    if (btn) updateDraft({ shape: btn.dataset.shape }, false);
   });
   document.getElementById('customEffects').addEventListener('click', function (e) {
     var btn = e.target.closest('button[data-effect]');
     if (!btn) return;
-    if (btn.dataset.effect === 'none') { applyCustom({ effects: [] }); return; }
-    var effects = viewer.getState().custom.effects.slice();
+    if (btn.dataset.effect === 'none') { updateDraft({ effects: [] }, false); return; }
+    var effects = customDraft.effects.slice();
     var i = effects.indexOf(btn.dataset.effect);
     if (i >= 0) effects.splice(i, 1); else effects.push(btn.dataset.effect);
-    applyCustom({ effects: effects });
+    updateDraft({ effects: effects }, false);
   });
   document.getElementById('customPattern').addEventListener('click', function (e) {
     var btn = e.target.closest('button[data-pattern]');
-    if (btn) applyCustom({ pattern: btn.dataset.pattern });
+    if (btn) updateDraft({ pattern: btn.dataset.pattern }, false);
   });
   document.getElementById('customTint').addEventListener('change', function (e) {
-    applyCustom({ tint: e.target.value });
+    updateDraft({ tint: e.target.value }, true);
   });
   document.getElementById('customHue').addEventListener('input', function (e) {
-    applyCustom({ hue: parseFloat(e.target.value) });
+    updateDraft({ hue: parseFloat(e.target.value) }, true);
   });
   document.getElementById('customIor').addEventListener('input', function (e) {
-    applyCustom({ ior: parseFloat(e.target.value) });
+    updateDraft({ ior: parseFloat(e.target.value) }, true);
   });
   document.getElementById('customDispersion').addEventListener('input', function (e) {
-    applyCustom({ dispersion: parseFloat(e.target.value) });
+    updateDraft({ dispersion: parseFloat(e.target.value) }, true);
   });
   var CUSTOM_PRESETS = {
     'diamond-opal': { base: 'diamond', shape: 'round', effects: ['opal'],
@@ -1081,9 +1346,10 @@ import { createGemLoading } from './src/loading.js?v=20261220-xyz360';
   customPanel.querySelector('.custom-presets').addEventListener('click', function (e) {
     var btn = e.target.closest('button[data-preset]');
     if (btn && CUSTOM_PRESETS[btn.dataset.preset]) {
-      applyCustom(CUSTOM_PRESETS[btn.dataset.preset]);
+      updateDraft(CUSTOM_PRESETS[btn.dataset.preset], false);
     }
   });
+  function applyCustom(partial) { generateCustom(partial); }
 
   function syncSeg(seg, attr, value) {
     seg.querySelectorAll('button').forEach(function (b) {
