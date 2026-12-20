@@ -3186,6 +3186,34 @@
       }
       pendingProgram = null;
     }
+    function notifyProgramChange(compiling, key) {
+      if (typeof options.onProgramChange === 'function') {
+        options.onProgramChange({
+          compiling: !!compiling,
+          key: key || '',
+          stone: effectiveStone()
+        });
+      }
+    }
+    function programKeyFor(stone) {
+      var isCustomStone = stone.materialType === 'custom';
+      var unifiedCustom = isCustomStone && !softwareGL;
+      var customCfg = isCustomStone && stone.custom
+        ? stone.custom : defaultCustomConfig();
+      if (!isCustomStone) {
+        return (stone.materialType === 'faceted-transparent'
+          || INCLUSION_RECIPES[stone.inclusion || stone.key])
+          ? stone.key : 'polished-shared';
+      }
+      if (unifiedCustom) return 'custom-unified';
+      var shapePolished = customCfg.shape === 'cabochon'
+        || customCfg.shape === 'sphere';
+      var swCategory = stone.baseShaderCode > 0
+        ? (shapePolished ? 'Cp' : 'Cf') : (shapePolished ? 'B' : 'A');
+      return 'custom-' + swCategory + '-' + customCfg.pattern + '-'
+        + stone.baseShaderCode
+        + '-' + customCfg.effects.slice().sort().join('.');
+    }
     function pollPendingProgram() {
       if (!pendingProgram || !pendingProgram.gp) return;
       var gp = pendingProgram.gp;
@@ -3200,10 +3228,11 @@
       } catch (err) {
         console.error(err);
         if (options.onError) options.onError(err);
+        notifyProgramChange(false, pending.key);
         return;
       }
       if (pending.apply) pending.apply();
-      if (options.onProgramChange) options.onProgramChange();
+      notifyProgramChange(false, pending.key);
     }
     // カスタムのプログラムは、初期表示の後にバックグラウンドで
     // 事前コンパイルしておく。実機GPUでは統一プログラム1本、
@@ -3281,14 +3310,7 @@
         swCategory = stone.baseShaderCode > 0
           ? (shapePolished ? 'Cp' : 'Cf') : (shapePolished ? 'B' : 'A');
       }
-      var programKey = isCustomStone
-        ? (unifiedCustom ? 'custom-unified'
-          : 'custom-' + swCategory + '-' + customCfg.pattern + '-'
-            + stone.baseShaderCode
-            + '-' + customCfg.effects.slice().sort().join('.'))
-        : (stone.materialType === 'faceted-transparent'
-        || INCLUSION_RECIPES[stone.inclusion || stone.key])
-        ? stone.key : 'polished-shared';
+      var programKey = programKeyFor(stone);
       function buildProgram(syncCompile) {
         var p = gl.createProgram();
         var asyncCompile = !!parallelCompile && !syncCompile;
@@ -3392,6 +3414,7 @@
         cancelPendingProgram();
         // コンパイル中は前のプログラムで描き続け、完了したら差し替える
         pendingProgram = { key: programKey, gp: gp, apply: apply || null };
+        notifyProgramChange(true, programKey);
         pollPendingProgram();
         return !pendingProgram;
       }
@@ -3406,6 +3429,7 @@
         var pending = { key: programKey, gp: gp || null,
                         apply: apply || null, timer: 0 };
         pendingProgram = pending;
+        notifyProgramChange(true, programKey);
         pending.timer = setTimeout(function () {
           if (pendingProgram !== pending || destroyed) return;
           pendingProgram = null;
@@ -3415,10 +3439,11 @@
           } catch (err) {
             console.error(err);
             if (options.onError) options.onError(err);
+            notifyProgramChange(false, pending.key);
             return;
           }
           if (pending.apply) pending.apply();
-          if (options.onProgramChange) options.onProgramChange();
+          notifyProgramChange(false, pending.key);
         }, 30);
         return false;
       }
@@ -4151,6 +4176,16 @@
     }
     var api = {
       getState: getState,
+      isProgramReady: function (keyOrIndex, customPartial) {
+        var idx = keyOrIndex === undefined ? state.stone
+          : findIndex(STONES, keyOrIndex, state.stone, '石種');
+        var st = STONES[idx];
+        var target = st.key === 'custom'
+          ? buildCustomStone(normalizeCustom(customPartial || {}, state.custom))
+          : st;
+        var key = programKeyFor(target);
+        return !!(gemPrograms[key] && gemPrograms[key].ready);
+      },
       setStone: function (keyOrIndex) {
         dirty = true;
         var i = findIndex(STONES, keyOrIndex, state.stone, '石種');
