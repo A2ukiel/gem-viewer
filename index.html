@@ -443,6 +443,8 @@
     text-shadow: none;
   }
 
+  .seg.cut-wrap { flex-wrap: wrap; justify-content: center; border-radius: 16px; }
+  .seg.cut-wrap button { padding: 6px 10px; min-height: 34px; font-size: 11.5px; }
   /* 明るい背景（ギャラリー）時のテキスト可読性 */
   body[data-bg="gallery"] .caption h1 { color: #1f2430; }
   body[data-bg="gallery"] .caption .sub { color: #404754; }
@@ -534,7 +536,7 @@
   <div><span class="compare-label-badge" id="compareBadgeA">A: オパール</span></div>
   <div><span class="compare-label-badge" id="compareBadgeB">B: ルビー</span></div>
 </div>
-<div class="version">12月20日版7 ・ 光学強化＋比較モード</div>
+<div class="version">12月20日版8 ・ カット拡充＋継ぎ目改善</div>
 <div class="hint">ドラッグ／矢印・WASDでX・Y回転（Shift+ドラッグ／Q・EでZ回転）<br>ホイール／＋−で拡大・ダブルクリック／Rでリセット<br>Spaceで停止・[ ]で石種・1–4でカット・Lで照明</div>
 
 <div class="panel" role="group" aria-label="表示の調整">
@@ -560,6 +562,10 @@
           <button class="chip" type="button" data-shape="round" aria-pressed="true">ラウンド</button>
           <button class="chip" type="button" data-shape="emerald" aria-pressed="false">エメラルド</button>
           <button class="chip" type="button" data-shape="princess" aria-pressed="false">プリンセス</button>
+          <button class="chip" type="button" data-shape="oval" aria-pressed="false">オーバル</button>
+          <button class="chip" type="button" data-shape="asscher" aria-pressed="false">アッシャー</button>
+          <button class="chip" type="button" data-shape="cushion" aria-pressed="false">クッション</button>
+          <button class="chip" type="button" data-shape="pear" aria-pressed="false">ペア</button>
           <button class="chip" type="button" data-shape="cabochon" aria-pressed="false">カボション</button>
           <button class="chip" type="button" data-shape="sphere" aria-pressed="false">球体</button>
         </div>
@@ -617,12 +623,16 @@
     <div class="sheet-pane" data-pane="cut" role="tabpanel">
       <div class="group cut">
         <span class="label">カット</span>
-        <div class="seg" id="cutSeg">
+        <div class="seg cut-wrap" id="cutSeg">
           <button type="button" data-cut="round" aria-pressed="false" title="ラウンド (1)" disabled>ラウンド</button>
           <button type="button" data-cut="emerald" aria-pressed="false" title="エメラルド (2)" disabled>エメラルド</button>
-          <button type="button" data-cut="princess" aria-pressed="false" title="プリンセス (3)" disabled>プリンセス</button>
-          <button type="button" data-cut="cabochon" aria-pressed="true" title="カボション (4)">カボション</button>
-          <button type="button" data-cut="sphere" aria-pressed="false" title="球体 (5)" class="cut-sphere" id="cutSphereBtn" hidden>球体</button>
+          <button type="button" data-cut="princess" aria-pressed="false" title="プリンセス 73面 (3)" disabled>プリンセス</button>
+          <button type="button" data-cut="oval" aria-pressed="false" title="オーバル (4)" disabled>オーバル</button>
+          <button type="button" data-cut="asscher" aria-pressed="false" title="アッシャー (5)" disabled>アッシャー</button>
+          <button type="button" data-cut="cushion" aria-pressed="false" title="クッション (6)" disabled>クッション</button>
+          <button type="button" data-cut="pear" aria-pressed="false" title="ペア (7)" disabled>ペア</button>
+          <button type="button" data-cut="cabochon" aria-pressed="true" title="カボション (8)">カボション</button>
+          <button type="button" data-cut="sphere" aria-pressed="false" title="球体" class="cut-sphere" id="cutSphereBtn" hidden>球体</button>
         </div>
       </div>
       <div class="group">
@@ -737,8 +747,8 @@
 
 <!-- ES Modules 構成（src/ + shaders/）。ビルド不要で GitHub Pages 上で直接動作 -->
 <script type="module">
-import { GemRenderer } from './src/index.js?v=20261220-v7';
-import { createGemLoading } from './src/loading.js?v=20261220-v7';
+import { GemRenderer } from './src/index.js?v=20261220-v8';
+import { createGemLoading } from './src/loading.js?v=20261220-v8';
 
 (function () {
   'use strict';
@@ -774,7 +784,7 @@ import { createGemLoading } from './src/loading.js?v=20261220-v7';
       stone: 'opal', cut: 'round', lighting: 'spot',
       fire: 2.6, sway: 0.55, inclusion: 1.0, pedestal: false, fitWindow: true,
       asyncInit: true,
-      shaderVersion: '20261220-v7',
+      shaderVersion: '20261220-v8',
       onStateChange: function (st) { syncPause(st.playing); },
       // 非同期コンパイル完了時にキャプションとローディング表示を更新する
       onProgramChange: function (info) {
@@ -1275,8 +1285,8 @@ import { createGemLoading } from './src/loading.js?v=20261220-v7';
       } else {
         stoneToggle.focus();
       }
-    } else if (code === 'Digit1' || code === 'Digit2' || code === 'Digit3' || code === 'Digit4' || code === 'Digit5') {
-      var cutKeys = ['round', 'emerald', 'princess', 'cabochon', 'sphere'];
+    } else if (/^Digit[1-8]$/.test(code)) {
+      var cutKeys = ['round', 'emerald', 'princess', 'oval', 'asscher', 'cushion', 'pear', 'cabochon'];
       var cutKey = cutKeys[parseInt(code.charAt(5), 10) - 1];
       var cutBtn = cutSeg.querySelector('button[data-cut="' + cutKey + '"]');
       if (cutBtn && !cutBtn.disabled && !cutBtn.hidden) {

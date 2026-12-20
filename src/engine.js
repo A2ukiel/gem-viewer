@@ -35,7 +35,7 @@ const UNIFORM_NAMES = [
   'uMaterial', 'uShape',
   'uCustom', 'uCustomBaseMaterial', 'uCustomEffectsA', 'uCustomEffectsB',
   'uCustomPattern', 'uCustomTint', 'uCustomTintAmt', 'uCustomHue', 'uEnvTex',
-  'uHyperReal', 'uKickerDir', 'uInclType', 'uBgMode', 'uMaxBounces', 'uHighDisp'
+  'uHyperReal', 'uKickerDir', 'uInclType', 'uBgMode', 'uMaxBounces', 'uHighDisp', 'uPlaneCount'
 ];
 
 const HOME = { yaw: 0.35, pitch: 1.22, roll: 0, dist: 3.7 };
@@ -559,6 +559,7 @@ export function createEngine(canvas, opts, shaders) {
     gl.useProgram(prog);
     gl.uniform1f(U.uShape, cut.shape === 'sphere' ? 2 : cut.shape === 'cabochon' ? 1 : 0);
     gl.uniform4fv(U['uPlanes[0]'], planeDataOf(cut));
+    gl.uniform1f(U.uPlaneCount, cut.planes.length);
     gl.uniform1f(U.uBound2, cut.bound * cut.bound);
   }
 

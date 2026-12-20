@@ -1,6 +1,7 @@
 precision highp float;
 varying vec2 vUv;
-uniform vec4 uPlanes[57];
+uniform vec4 uPlanes[80];
+uniform float uPlaneCount;
 uniform mat3 uRot;
 uniform float uAspect;
 uniform float uTanHalf;
@@ -278,7 +279,8 @@ vec4 entryHit(vec3 ro, vec3 rd){ return vec4(-1.0); }
 vec4 entryHit(vec3 ro, vec3 rd){
   float tEnter = -1e9; float tSecond = -1e9; float tExit = 1e9;
   vec3 nEnter = vec3(0.0, 1.0, 0.0); vec3 nSecond = vec3(0.0, 1.0, 0.0);
-  for(int i = 0; i < 57; i++){
+  for(int i = 0; i < 80; i++){
+    if(float(i) >= uPlaneCount) break;
     vec4 pl = uPlanes[i];
     float dn = dot(pl.xyz, rd);
     float dist = pl.w - dot(pl.xyz, ro);
@@ -303,7 +305,8 @@ vec4 entryHit(vec3 ro, vec3 rd){
 // 石の内部から最初に当たるファセット。戻り値 x=距離, yzw=法線
 vec4 exitHit(vec3 ro, vec3 rd){
   float tBest = 1e9; vec3 nBest = vec3(0.0, 1.0, 0.0);
-  for(int i = 0; i < 57; i++){
+  for(int i = 0; i < 80; i++){
+    if(float(i) >= uPlaneCount) break;
     vec4 pl = uPlanes[i];
     float dn = dot(pl.xyz, rd);
     if(dn > 1e-9){
@@ -728,7 +731,10 @@ vec4 cabEntry(vec3 ro, vec3 rd, out float chord){
     vec3 p0 = ro + rd * t0;
     if(p0.y >= CAB_BASE){
       bestT = t0;
-      bestN = normalize((p0 - CAB_C) / (CAB_R * CAB_R));
+      vec3 nDome = normalize((p0 - CAB_C) / (CAB_R * CAB_R));
+      // カボション底縁の鋭い切り口を和らげる微小ベベル法線補間
+      float rimBlend = 1.0 - smoothstep(CAB_BASE, CAB_BASE + 0.075, p0.y);
+      bestN = normalize(mix(nDome, normalize(vec3(nDome.x, -0.55, nDome.z)), rimBlend * 0.45));
     }
   }
   // 底面（平面の円盤）を下から見る場合
@@ -739,7 +745,13 @@ vec4 cabEntry(vec3 ro, vec3 rd, out float chord){
       float sy = (CAB_BASE - CAB_C.y) / CAB_R.y;
       float sc = sqrt(max(0.0, 1.0 - sy * sy));
       vec2 q = vec2(pb.x / (CAB_R.x * sc), pb.z / (CAB_R.z * sc));
-      if(dot(q, q) <= 1.0){ bestT = tb; bestN = vec3(0.0, -1.0, 0.0); }
+      float r2 = dot(q, q);
+      if(r2 <= 1.0){
+        bestT = tb;
+        float bevel = smoothstep(0.76, 1.0, r2);
+        vec3 nRim = normalize(vec3(q.x * 0.55, -1.0, q.y * 0.55));
+        bestN = normalize(mix(vec3(0.0, -1.0, 0.0), nRim, bevel * 0.65));
+      }
     }
   }
   if(bestT > 1e8) return vec4(-1.0);
@@ -1298,8 +1310,10 @@ vec3 shadePolished(vec3 ro, vec3 rd, vec3 rdW, vec4 entry, float chord, mat3 inv
   }
 #endif
   else { col = vec3(0.0); }
-  if(isBase) col *= 0.55;
-  col *= mix(0.78, 1.0, smoothstep(0.0, 0.45, ndv));
+  // 底縁の切り目（明暗の段差）を避けるため、硬い 0.55 倍の切替ではなく滑らかに減衰させる
+  float baseFade = (uShape > 0.5 && uShape < 1.5) ? smoothstep(-0.72, -0.98, n.y) : 0.0;
+  col *= mix(1.0, 0.80, baseFade);
+  col *= mix(0.80, 1.0, smoothstep(0.0, 0.45, ndv));
   // 研磨面の光沢：フレネル反射と主光源の小さな閃き
   float glint = pow(max(dot(reflect(-L1, nW), V), 0.0), 220.0)
               * 0.35 * uSparkle * uIntScale * glossScale;
