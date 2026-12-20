@@ -15,13 +15,13 @@ import {
   SPHERE,
   planeDataOf,
   registerCut
-} from './cuts.js?v=20261220-v12';
-import { STONES, MATERIAL_TYPES, registerMaterialType, registerStone } from './stones.js?v=20261220-v12';
-import { PRESETS, BACKGROUNDS } from './lighting.js?v=20261220-v12';
-import { INCLUSION_RECIPES, registerInclusionRecipe } from './inclusions.js?v=20261220-v12';
-import { CUSTOM_EFFECTS, CUSTOM_PATTERNS, CUSTOM_CORES, CUSTOM_TINTS } from './custom.js?v=20261220-v12';
-import { loadShaders, getCachedShaders } from './shader-loader.js?v=20261220-v12';
-import { createEngine } from './engine.js?v=20261220-v12';
+} from './cuts.js?v=20261220-v13';
+import { STONES, MATERIAL_TYPES, registerMaterialType, registerStone } from './stones.js?v=20261220-v13';
+import { PRESETS, BACKGROUNDS } from './lighting.js?v=20261220-v13';
+import { INCLUSION_RECIPES, registerInclusionRecipe } from './inclusions.js?v=20261220-v13';
+import { CUSTOM_EFFECTS, CUSTOM_PATTERNS, CUSTOM_CORES, CUSTOM_TINTS } from './custom.js?v=20261220-v13';
+import { loadShaders, getCachedShaders } from './shader-loader.js?v=20261220-v13';
+import { createEngine } from './engine.js?v=20261220-v13';
 
 export function create(canvas, opts) {
   const shaders = getCachedShaders();

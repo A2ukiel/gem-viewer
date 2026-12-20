@@ -3,10 +3,10 @@
  * 各石種パラメータ・カット・照明・シェーダー・環境マップ・操作は
  * それぞれ独立したモジュールから受け取る。
  */
-import { CUTS, planeDataOf } from './cuts.js?v=20261220-v12';
-import { STONES, MATERIAL_TYPES, MATERIAL_CODE } from './stones.js?v=20261220-v12';
-import { INCLUSION_RECIPES, TRANSPARENT_UNIFIED_INDEX, TRANSPARENT_UNIFIED_RECIPE } from './inclusions.js?v=20261220-v12';
-import { SPECTRAL_RGB, PRESETS, BACKGROUNDS, cloneParams, lerpParams } from './lighting.js?v=20261220-v12';
+import { CUTS, planeDataOf } from './cuts.js?v=20261220-v13';
+import { STONES, MATERIAL_TYPES, MATERIAL_CODE } from './stones.js?v=20261220-v13';
+import { INCLUSION_RECIPES, TRANSPARENT_UNIFIED_INDEX, TRANSPARENT_UNIFIED_RECIPE } from './inclusions.js?v=20261220-v13';
+import { SPECTRAL_RGB, PRESETS, BACKGROUNDS, cloneParams, lerpParams } from './lighting.js?v=20261220-v13';
 import {
   CUSTOM_EFFECTS,
   CUSTOM_PATTERNS,
@@ -16,12 +16,12 @@ import {
   normalizeCustom,
   copyCustomConfig,
   buildCustomStone
-} from './custom.js?v=20261220-v12';
-import { makeIndividual, makeIndividualFromId } from './individual.js?v=20261220-v12';
-import { clamp, numOr, findIndex } from './utils.js?v=20261220-v12';
-import { buildGemFragmentSource } from './shader-loader.js?v=20261220-v12';
-import { createEnvMap } from './env-map.js?v=20261220-v12';
-import { attachControls } from './controls.js?v=20261220-v12';
+} from './custom.js?v=20261220-v13';
+import { makeIndividual, makeIndividualFromId } from './individual.js?v=20261220-v13';
+import { clamp, numOr, findIndex } from './utils.js?v=20261220-v13';
+import { buildGemFragmentSource } from './shader-loader.js?v=20261220-v13';
+import { createEnvMap } from './env-map.js?v=20261220-v13';
+import { attachControls } from './controls.js?v=20261220-v13';
 
 const UNIFORM_NAMES = [
   'uPlanes[0]', 'uRot', 'uAspect', 'uTanHalf', 'uYOffset', 'uDist', 'uDispersion',
@@ -36,7 +36,7 @@ const UNIFORM_NAMES = [
   'uCustom', 'uCustomBaseMaterial', 'uCustomEffectsA', 'uCustomEffectsB',
   'uCustomPattern', 'uCustomTint', 'uCustomTintAmt', 'uCustomHue', 'uEnvTex',
   'uHyperReal', 'uKickerDir', 'uInclType', 'uBgMode', 'uMaxBounces', 'uHighDisp', 'uPlaneCount',
-  'uTime', 'uCoreStrength', 'uCoreColor'
+  'uTime', 'uCoreStrength', 'uCoreColor', 'uRoughness'
 ];
 
 const HOME = { yaw: 0.35, pitch: 1.22, roll: 0, dist: 3.7 };
@@ -136,6 +136,8 @@ export function createEngine(canvas, opts, shaders) {
     custom: initialCustom,
     customStone: buildCustomStone(initialCustom),
     tonemap: options.tonemap === 'neutral' ? 'neutral' : 'agx',
+    roughness: 0,
+    craftCut: null,
     dragging: false,
     pedestal: false,
     individual: options.individualId ? makeIndividualFromId(options.individualId) : makeIndividual(0)
@@ -169,6 +171,7 @@ export function createEngine(canvas, opts, shaders) {
   }
 
   function effectiveCut() {
+    if (state.craftCut) return state.craftCut;
     return effectiveCutFor(effectiveStone(), state.cut);
   }
 
@@ -682,6 +685,7 @@ export function createEngine(canvas, opts, shaders) {
     const coreGain = coreBase > 0 ? coreBase * clamp(state.dispersion / 2.2, 0.2, 1.55) : 0;
     gl.uniform1f(U.uCoreStrength, coreGain);
     gl.uniform3fv(U.uCoreColor, stone.coreColor || [1.0, 1.0, 1.0]);
+    gl.uniform1f(U.uRoughness, state.roughness);
   }
 
   let aspect = 1, tanHalf = 0.4, yOffset = 0.04;
@@ -749,8 +753,9 @@ export function createEngine(canvas, opts, shaders) {
       custom: copyCustomConfig(state.custom),
       baseStone: stone.key === 'custom' ? stone.baseKey : stone.key,
       cut: cut.key,
-      cutIndex: CUTS.indexOf(cut),
+      cutIndex: state.craftCut ? state.cut : CUTS.indexOf(cut),
       shape: cut.shape,
+      roughness: state.roughness,
       materialType: stone.materialType || 'faceted-transparent',
       baseMaterialType: stone.key === 'custom' ? stone.baseMaterialType : (stone.materialType || 'faceted-transparent'),
       lighting: PRESETS[state.preset].key,
@@ -1303,6 +1308,31 @@ export function createEngine(canvas, opts, shaders) {
       dirty = true;
       state.glareStrength = clamp(numOr(v, state.glareStrength), 0, 4);
       return state.glareStrength;
+    },
+    setRoughness(v) {
+      dirty = true;
+      state.roughness = clamp(numOr(v, state.roughness), 0, 1);
+      if (!pendingProgram && prog) gl.uniform1f(U.uRoughness, state.roughness);
+      return state.roughness;
+    },
+    setCraftCut(cutObj) {
+      dirty = true;
+      state.craftCut = cutObj || null;
+      if (!pendingProgram && prog) uploadCut(effectiveCut());
+      return state.craftCut;
+    },
+    clearCraftCut() {
+      dirty = true;
+      state.craftCut = null;
+      state.roughness = 0;
+      if (!pendingProgram && prog) {
+        gl.uniform1f(U.uRoughness, 0);
+        uploadCut(effectiveCut());
+      }
+    },
+    getViewNormal() {
+      // rotMatBuf は石座標→世界座標の列優先回転行列。カメラ方向 (0,0,1) を石座標へ戻す
+      return [rotMatBuf[2], rotMatBuf[5], rotMatBuf[8]];
     },
     setPedestal() {
       // 台座・影は削除済み（互換性のための no-op）

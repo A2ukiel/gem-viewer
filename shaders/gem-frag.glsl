@@ -64,6 +64,7 @@ uniform vec3 uKickerDir;
 uniform float uTime;
 uniform float uCoreStrength;
 uniform vec3 uCoreColor;
+uniform float uRoughness;
 
 vec3 rotX(vec3 v, float a){ float c=cos(a), s=sin(a);
   return vec3(v.x, c*v.y - s*v.z, s*v.y + c*v.z); }
@@ -506,7 +507,7 @@ float ggxD(float ndh, float alpha){
   return a2 / (3.14159265 * denom * denom + 1e-6);
 }
 vec3 microBevelSpec(vec3 nW, vec3 vW, float edge, float F){
-  float alpha = mix(0.006, 0.042, edge);
+  float alpha = mix(0.006, 0.042, edge) + uRoughness * uRoughness * 0.34;
   vec3 l0 = rotX(rotY(vec3(0.1200, 0.9398, 0.3199), -uEnvSway.x), -(uEnvRotX + uEnvSway.y));
   vec3 l1 = rotX(rotY(vec3(-0.5498, 0.7796, 0.2999), -uEnvSway.x), -(uEnvRotX + uEnvSway.y));
   vec3 l2 = rotX(rotY(vec3(0.6259, 0.7269, -0.2827), -uEnvSway.x), -(uEnvRotX + uEnvSway.y));
@@ -519,8 +520,8 @@ vec3 microBevelSpec(vec3 nW, vec3 vW, float edge, float F){
   vec3 h2 = normalize(l2 + vW);
   acc += vec3(1.00, 0.99, 0.96) * ggxD(max(dot(nW, h2), 0.0), alpha) * max(dot(nW, l2), 0.0) * 0.013;
   // 平坦面では控えめにし、稜線（マイクロベベル）に沿って繊細な光の筋が走るようにする
-  float edgeMask = 0.15 + edge * 1.25;
-  return min(acc, vec3(20.0)) * (F * uSparkle * uIntScale * edgeMask * (0.35 + 0.65 * ndv));
+  float edgeMask = mix(0.15 + edge * 1.25, 0.55, uRoughness);
+  return min(acc, vec3(20.0)) * (F * uSparkle * uIntScale * edgeMask * (0.35 + 0.65 * ndv) * (1.0 - uRoughness * 0.65));
 }
 
 vec3 traceChannel(vec3 ro, vec3 rd, vec4 entry, float ior, int chan){
@@ -531,9 +532,18 @@ vec3 traceChannel(vec3 ro, vec3 rd, vec4 entry, float ior, int chan){
   vec3 total = vec3(0.0);
   if(chan == 1){
     vec3 nSpec = normalize(mix(n, gSecondN, 0.48 * gEdge));
+    if(uRoughness > 0.001){
+      vec3 gN = vec3(vnoise(p * 16.0), vnoise(p * 16.0 + 13.7), vnoise(p * 16.0 + 29.1)) - 0.5;
+      nSpec = normalize(nSpec + gN * (0.24 * uRoughness));
+    }
     vec3 nSpecW = normalize(uRot * nSpec);
     vec3 vW = normalize(-(uRot * rd));
-    total = (envRaw(uRot * reflect(rd, nSpec)) * F + microBevelSpec(nSpecW, vW, gEdge, F)) * uTint;
+    vec3 reflCol = envRaw(uRot * reflect(rd, nSpec));
+    if(uRoughness > 0.001){
+      vec3 frostRefl = envCheap(uRot * nSpec) * 0.85 + vec3(0.08, 0.09, 0.11) * uIntScale;
+      reflCol = mix(reflCol, frostRefl, clamp(uRoughness * 0.85, 0.0, 0.92));
+    }
+    total = (reflCol * F + microBevelSpec(nSpecW, vW, gEdge, F)) * uTint;
   }
   vec3 d = refract(rd, n, 1.0 / ior);
   float weight = 1.0 - F;
@@ -636,6 +646,11 @@ vec3 traceChannel(vec3 ro, vec3 rd, vec4 entry, float ior, int chan){
     } else {
       F2 = fresnel(max(dot(d, n2), 0.0), ior, 1.0);
       float e = dot(envRaw(uRot * outDir), vec3(0.3333)); // 出口方向の光の強さ
+      if(uRoughness > 0.001){
+        // 研磨前はすりガラス状に光を拡散し、鏡面へ磨くほど澄んだ輝きが戻る
+        float eFrost = 0.36 * uIntScale + dot(envCheap(uRot * outDir), vec3(0.3333)) * 0.55;
+        e = mix(e, eFrost, clamp(uRoughness * 0.88, 0.0, 0.95));
+      }
       // 高分散石のみ脱出面で隣接波長方向を2本追加評価（幾何コスト増なし）して
       // RGB 3色の離散縞を滑らかな擬似7波長スペクトルへ補間する
       if(uHighDisp > 0.5 && weight > 0.04){

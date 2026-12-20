@@ -323,6 +323,36 @@
   }
   .cut-sphere[hidden] { display: none; }
 
+  /* 実験：原石→カット→研磨ワークベンチ */
+  .craft-panel {
+    width: min(560px, calc(100vw - 24px));
+    border: 1px solid color-mix(in srgb, var(--accent) 40%, rgba(255,255,255,.10));
+    border-radius: 20px; padding: 12px 14px;
+    background: rgba(7, 10, 17, .90);
+    box-shadow: 0 22px 60px rgba(0,0,0,.55);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    text-align: left;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .craft-panel[hidden] { display: none; }
+  .craft-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  }
+  .craft-meta {
+    font-size: 11px; color: #b7b09c; letter-spacing: .06em; font-variant-numeric: tabular-nums;
+  }
+  .craft-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .craft-row .field-label {
+    font-size: 11px; letter-spacing: .12em; color: #a79f8c; margin-right: 4px;
+  }
+  .craft-slider { display: flex; align-items: center; gap: 8px; flex: 1 1 200px; min-width: 170px; }
+  .craft-slider input[type="range"] { flex: 1 1 auto; width: auto; min-width: 90px; }
+  .craft-slider output {
+    font-size: 11.5px; color: #e6dfc9; min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums;
+  }
+  .craft-pane[hidden] { display: none; }
+
   #fallback {
     position: fixed; inset: 0; display: none; place-items: center; z-index: 5;
     padding: 24px; text-align: center; color: #cfc8b6; font-size: 14px; line-height: 1.9;
@@ -539,7 +569,7 @@
   <div><span class="compare-label-badge" id="compareBadgeA">A: ダイヤモンド</span></div>
   <div><span class="compare-label-badge" id="compareBadgeB">B: ルビー</span></div>
 </div>
-<div class="version">12月20日版12 ・ 停止中の再描画停止＋軽量化</div>
+<div class="version">12月20日版13 ・ 実験: 原石→カット→研磨モード</div>
 <div class="hint">ドラッグ／矢印・WASDでX・Y回転（Shift+ドラッグ／Q・EでZ回転）<br>ホイール／＋−で拡大・ダブルクリック／Rでリセット<br>Spaceで停止・[ ]で石種・1–4でカット・Lで照明</div>
 
 <div class="panel" role="group" aria-label="表示の調整">
@@ -718,11 +748,67 @@
     </div>
   </section>
 
+  <section class="craft-panel" id="craftPanel" aria-label="原石・カット・研磨" hidden>
+    <div class="craft-head">
+      <div class="seg" id="craftStepSeg" role="tablist" aria-label="工程">
+        <button type="button" data-step="rough" role="tab" aria-selected="true" aria-pressed="true">1. 原石</button>
+        <button type="button" data-step="cut" role="tab" aria-selected="false" aria-pressed="false">2. カット</button>
+        <button type="button" data-step="polish" role="tab" aria-selected="false" aria-pressed="false">3. 研磨</button>
+      </div>
+      <span class="craft-meta" id="craftMeta">実験モード ・ 14 / 80面</span>
+    </div>
+    <div class="craft-pane" data-craft-pane="rough" role="tabpanel">
+      <div class="craft-row" id="craftShapeRow">
+        <span class="field-label">原石</span>
+        <button class="chip" type="button" data-rough="octa" aria-pressed="true">八面体</button>
+        <button class="chip" type="button" data-rough="hex" aria-pressed="false">六角柱</button>
+        <button class="chip" type="button" data-rough="chunk" aria-pressed="false">塊状</button>
+      </div>
+      <div class="craft-row" id="craftStoneRow" style="margin-top:6px">
+        <span class="field-label">素材</span>
+        <button class="chip" type="button" data-craft-stone="diamond" aria-pressed="true">ダイヤ</button>
+        <button class="chip" type="button" data-craft-stone="ruby" aria-pressed="false">ルビー</button>
+        <button class="chip" type="button" data-craft-stone="sapphire" aria-pressed="false">サファイア</button>
+        <button class="chip" type="button" data-craft-stone="emerald" aria-pressed="false">エメラルド</button>
+        <button class="chip" type="button" data-craft-stone="amethyst" aria-pressed="false">アメジスト</button>
+      </div>
+    </div>
+    <div class="craft-pane" data-craft-pane="cut" role="tabpanel" hidden>
+      <div class="craft-row">
+        <button class="btn btn-primary" id="craftSliceFront" type="button">正面を削る</button>
+        <button class="btn" id="craftUndo" type="button">元に戻す</button>
+        <button class="btn" id="craftReset" type="button">原石に戻す</button>
+        <label class="craft-slider" for="craftDepth"><span class="field-label">深さ</span><input id="craftDepth" type="range" min="0.1" max="1.0" step="0.05" value="0.55" /><output id="craftDepthOut" for="craftDepth">0.55</output></label>
+      </div>
+      <div class="craft-row" style="margin-top:6px">
+        <button class="chip" type="button" data-craft-op="table">テーブル</button>
+        <button class="chip" type="button" data-craft-op="crown">クラウン×8</button>
+        <button class="chip" type="button" data-craft-op="girdle">ガードル×8</button>
+        <button class="chip" type="button" data-craft-op="pav">パビリオン×8</button>
+        <button class="chip" type="button" data-craft-op="preset-round">ラウンド仕上</button>
+        <button class="chip" type="button" data-craft-op="preset-emerald">エメラルド仕上</button>
+      </div>
+    </div>
+    <div class="craft-pane" data-craft-pane="polish" role="tabpanel" hidden>
+      <div class="craft-row">
+        <label class="craft-slider" for="craftPolish"><span class="field-label">研磨度</span><input id="craftPolish" type="range" min="0" max="100" step="1" value="5" /><output id="craftPolishOut" for="craftPolish">5%</output></label>
+        <button class="btn btn-primary" id="craftFinish" type="button">完成して鑑賞</button>
+      </div>
+      <div class="craft-row" id="craftStageRow" style="margin-top:6px">
+        <button class="chip" type="button" data-roughness="0.95">原石</button>
+        <button class="chip" type="button" data-roughness="0.62">荒削り</button>
+        <button class="chip" type="button" data-roughness="0.26">中磨き</button>
+        <button class="chip" type="button" data-roughness="0">鏡面</button>
+      </div>
+    </div>
+  </section>
+
   <nav class="dock" aria-label="メイン操作">
     <div class="seg" id="modeSeg" role="group" aria-label="モード切替">
       <button type="button" data-mode="view" aria-pressed="true">鑑賞</button>
       <button type="button" data-mode="compare" aria-pressed="false">比較</button>
       <button type="button" data-mode="custom" aria-pressed="false">カスタム</button>
+      <button type="button" data-mode="craft" aria-pressed="false">研磨</button>
     </div>
     <span class="dock-divider" aria-hidden="true"></span>
     <div class="group stone-picker" id="dockStoneGroup">
@@ -797,8 +883,9 @@
 
 <!-- ES Modules 構成（src/ + shaders/）。ビルド不要で GitHub Pages 上で直接動作 -->
 <script type="module">
-import { GemRenderer } from './src/index.js?v=20261220-v12';
-import { createGemLoading } from './src/loading.js?v=20261220-v12';
+import { GemRenderer } from './src/index.js?v=20261220-v13';
+import { createGemLoading } from './src/loading.js?v=20261220-v13';
+import { createCraftSession } from './src/craft.js?v=20261220-v13';
 
 (function () {
   'use strict';
@@ -838,7 +925,7 @@ import { createGemLoading } from './src/loading.js?v=20261220-v12';
       fire: 2.6, speed: 0.33, shadowStrength: 1.3, shadowSize: 18,
       lightIntensity: 2.0, glareStrength: 1.5, inclusion: 1.0, pedestal: false, fitWindow: true,
       asyncInit: true,
-      shaderVersion: '20261220-v12',
+      shaderVersion: '20261220-v13',
       onShaderProgress: function (p) {
         var scaled = Math.round((p.pct || 0) * 0.30);
         GemLoading.update({
@@ -886,7 +973,10 @@ import { createGemLoading } from './src/loading.js?v=20261220-v12';
   window.__gemReady = true;
 
   function currentStone() { return GemRenderer.stones[viewer.getState().stoneIndex]; }
-  function currentCut() { return GemRenderer.cuts[viewer.getState().cutIndex]; }
+  function currentCut() {
+    if (uiMode === 'craft' && craftSession) return craftSession.getCutObject();
+    return GemRenderer.cuts[viewer.getState().cutIndex] || GemRenderer.cuts[0];
+  }
 
   var stoneMenu = document.getElementById('stoneMenu');
   var stoneToggle = document.getElementById('stoneToggle');
@@ -999,19 +1089,28 @@ import { createGemLoading } from './src/loading.js?v=20261220-v12';
     document.getElementById('compareBadgeB').textContent = 'B: ' + stB.title + '・' + cutB.name;
   }
   function setMode(nextMode) {
-    uiMode = nextMode === 'custom' ? 'custom' : nextMode === 'compare' ? 'compare' : 'view';
+    uiMode = nextMode === 'custom' ? 'custom'
+      : nextMode === 'compare' ? 'compare'
+      : nextMode === 'craft' ? 'craft'
+      : 'view';
     document.body.dataset.mode = uiMode;
     syncSeg(modeSeg, 'mode', uiMode);
     var inCustom = uiMode === 'custom';
     var inCompare = uiMode === 'compare';
-    dockStoneGroup.hidden = inCustom || inCompare;
+    var inCraft = uiMode === 'craft';
+    dockStoneGroup.hidden = inCustom || inCompare || inCraft;
     dockCompareGroup.hidden = !inCompare;
     compareDivider.hidden = !inCompare;
     compareLabels.hidden = !inCompare;
     customEditBtn.hidden = !inCustom;
+    var craftPanelEl = document.getElementById('craftPanel');
+    if (craftPanelEl) craftPanelEl.hidden = !inCraft;
     pickingSlot = 'a';
     setStoneMenuOpen(false);
     setSheetOpen(false);
+    if (!inCraft) {
+      viewer.clearCraftCut();
+    }
     if (inCompare) {
       setCustomPanelOpen(false);
       var cmpStone = viewer.getState().compare.stone;
@@ -1035,6 +1134,11 @@ import { createGemLoading } from './src/loading.js?v=20261220-v12';
       return;
     }
     viewer.setCompare(false);
+    if (inCraft) {
+      setCustomPanelOpen(false);
+      enterCraftMode();
+      return;
+    }
     if (inCustom) {
       customDraft = viewer.getCustom();
       if (!customGenerated || !viewer.getState().isCustom) {
@@ -1651,6 +1755,135 @@ import { createGemLoading } from './src/loading.js?v=20261220-v12';
     if (!document.hidden) syncAngleSliders(false);
     requestAnimationFrame(tickAngles);
   })();
+
+  // ---------- 実験：原石 → カット → 研磨モード ----------
+  var craftSession = createCraftSession('octa');
+  var craftStep = 'rough';
+  var craftRoughness = 0.95;
+  var craftMeta = document.getElementById('craftMeta');
+  var craftUndoBtn = document.getElementById('craftUndo');
+  var craftPolishInput = document.getElementById('craftPolish');
+  var craftPolishOut = document.getElementById('craftPolishOut');
+  var craftDepthInput = document.getElementById('craftDepth');
+  var craftDepthOut = document.getElementById('craftDepthOut');
+
+  function syncCraftUI() {
+    var st = craftSession.getState();
+    craftMeta.textContent = '実験モード ・ ' + st.planeCount + ' / ' + st.maxPlanes + '面';
+    craftUndoBtn.disabled = !st.canUndo;
+    document.querySelectorAll('#craftStepSeg button').forEach(function (b) {
+      var active = b.dataset.step === craftStep;
+      b.setAttribute('aria-pressed', String(active));
+      b.setAttribute('aria-selected', String(active));
+    });
+    document.querySelectorAll('[data-craft-pane]').forEach(function (p) {
+      p.hidden = p.dataset.craftPane !== craftStep;
+    });
+    document.querySelectorAll('#craftShapeRow button').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(b.dataset.rough === st.roughKey));
+    });
+    var curStone = viewer.getState().stone;
+    document.querySelectorAll('#craftStoneRow button').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(b.dataset.craftStone === curStone));
+    });
+    var pct = Math.round((1 - craftRoughness) * 100);
+    craftPolishInput.value = String(pct);
+    craftPolishOut.textContent = pct + '%';
+    document.querySelectorAll('#craftStageRow button').forEach(function (b) {
+      var r = parseFloat(b.dataset.roughness);
+      b.setAttribute('aria-pressed', String(Math.abs(r - craftRoughness) < 0.05));
+    });
+  }
+  function applyCraftState() {
+    viewer.setCraftCut(craftSession.getCutObject());
+    viewer.setRoughness(craftRoughness);
+    syncCraftUI();
+    syncCaption();
+  }
+  function enterCraftMode() {
+    // 非ファセット石にいる場合はダイヤモンドへ切り替えてから始める
+    var st = viewer.getState();
+    if (st.materialType !== 'faceted-transparent') {
+      switchStone('diamond');
+    }
+    craftRoughness = 0.95;
+    craftStep = 'rough';
+    craftSession.reset(craftSession.getState().roughKey);
+    applyCraftState();
+  }
+  document.getElementById('craftStepSeg').addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-step]');
+    if (!b) return;
+    craftStep = b.dataset.step;
+    syncCraftUI();
+  });
+  document.getElementById('craftShapeRow').addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-rough]');
+    if (!b) return;
+    craftSession.reset(b.dataset.rough);
+    craftRoughness = 0.95;
+    applyCraftState();
+  });
+  document.getElementById('craftStoneRow').addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-craft-stone]');
+    if (!b) return;
+    var key = b.dataset.craftStone;
+    if (viewer.isProgramReady && !viewer.isProgramReady(key)) {
+      switchStone(key);
+      setTimeout(function () { if (uiMode === 'craft') applyCraftState(); }, 50);
+    } else {
+      switchStone(key);
+      applyCraftState();
+    }
+  });
+  craftDepthInput.addEventListener('input', function () {
+    craftDepthOut.textContent = parseFloat(craftDepthInput.value).toFixed(2);
+  });
+  document.getElementById('craftSliceFront').addEventListener('click', function () {
+    var n = viewer.getViewNormal();
+    var depth = parseFloat(craftDepthInput.value) || 0.55;
+    var res = craftSession.sliceDirection(n, depth);
+    if (res.ok) applyCraftState();
+  });
+  document.getElementById('craftUndo').addEventListener('click', function () {
+    if (craftSession.undo()) applyCraftState();
+  });
+  document.getElementById('craftReset').addEventListener('click', function () {
+    craftSession.reset(craftSession.getState().roughKey);
+    craftRoughness = 0.95;
+    applyCraftState();
+  });
+  document.querySelector('[data-craft-pane="cut"]').addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-craft-op]');
+    if (!b) return;
+    var op = b.dataset.craftOp;
+    if (op === 'table') craftSession.sliceTable();
+    else if (op === 'crown') craftSession.sliceRing(8, 34, 0.72);
+    else if (op === 'girdle') craftSession.sliceRing(8, 0, 0.92);
+    else if (op === 'pav') craftSession.sliceRing(8, -42, 0.56);
+    else if (op === 'preset-round') craftSession.applyPreset('round');
+    else if (op === 'preset-emerald') craftSession.applyPreset('emerald');
+    applyCraftState();
+  });
+  craftPolishInput.addEventListener('input', function () {
+    var pct = parseFloat(craftPolishInput.value) || 0;
+    craftRoughness = Math.max(0, Math.min(1, 1 - pct / 100));
+    viewer.setRoughness(craftRoughness);
+    syncCraftUI();
+  });
+  document.getElementById('craftStageRow').addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-roughness]');
+    if (!b) return;
+    craftRoughness = parseFloat(b.dataset.roughness);
+    viewer.setRoughness(craftRoughness);
+    syncCraftUI();
+  });
+  document.getElementById('craftFinish').addEventListener('click', function () {
+    craftRoughness = 0;
+    viewer.setRoughness(0);
+    syncCraftUI();
+    craftMeta.textContent = '鏡面仕上げ完了 ・ ' + craftSession.getState().planeCount + '面';
+  });
 
   syncCaption();
   if (!viewer.getState().compiling) {
