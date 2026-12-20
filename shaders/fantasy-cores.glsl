@@ -37,11 +37,78 @@ vec3 fcMetalNormal(vec3 p, float t){
 // 定数オフセットで全カットに同じ見え方になる。
 const float FC_CENTER_Y = 0.16;
 
-#ifdef FANTASY_STAR
+#if defined(FANTASY_STAR) || defined(FANTASY_THUNDER) || defined(FANTASY_FROST)
 vec3 fcHash33(vec3 p){
   p = fract(p * vec3(0.1031, 0.1030, 0.0973));
   p += dot(p, p.yxz + 33.33);
   return fract((p.xxy + p.yxx) * p.zyx); }
+#endif
+
+
+#if defined(FANTASY_THUNDER) || defined(FANTASY_FROST)
+// 光線区間 p1..p1+d1 と稲妻の線分 p2..p2+d2 の最接近距離の2乗。
+// 解析的に解くので、星屑と同じく格子境界で途切れない。
+float fcSegSegDist2(vec3 p1, vec3 d1, vec3 p2, vec3 d2){
+  vec3 r = p1 - p2;
+  float a = dot(d1, d1), e = dot(d2, d2), f = dot(d2, r);
+  float c = dot(d1, r), b = dot(d1, d2);
+  float denom = a * e - b * b;
+  float s = denom > 1e-8 ? clamp((b * f - c * e) / denom, 0.0, 1.0) : 0.0;
+  float t = e > 1e-8 ? (b * s + f) / e : 0.0;
+  if(t < 0.0){ t = 0.0; s = clamp(-c / max(a, 1e-8), 0.0, 1.0); }
+  else if(t > 1.0){ t = 1.0; s = clamp((b - c) / max(a, 1e-8), 0.0, 1.0); }
+  vec3 diff = (p1 + d1 * s) - (p2 + d2 * t);
+  return dot(diff, diff);
+}
+#ifdef FANTASY_THUNDER
+// 稲妻の主経路点（idx 0..6、上から下へジグザグ）。strikeId ごとに変わる。
+vec3 fcBoltMain(float strikeId, int idx){
+  float u = float(idx) / 6.0;
+  vec3 h = fcHash33(vec3(strikeId * 3.17 + float(idx) * 1.71, 8.3, 2.9));
+  float sway = sin(u * 3.14159);  // 両端は中心寄り、中ほどで大きく振れる
+  return vec3((h.x - 0.5) * 0.62 * sway + (h.z - 0.5) * 0.18,
+              mix(0.44, -0.44, u),
+              (h.y - 0.5) * 0.62 * sway + (h.x - 0.5) * 0.18);
+}
+// 枝の点（br 0..3、step 0=中間点 1=先端）。主経路の途中から分岐する。
+vec3 fcBoltBranch(float strikeId, int br, int step){
+  vec3 base = fcBoltMain(strikeId, br + 1);
+  vec3 h = fcHash33(vec3(5.1, strikeId * 2.63 + float(br) * 2.39, 6.7));
+  float ang = h.x * 6.28318;
+  float len = (0.16 + 0.20 * h.y) * (step == 0 ? 0.55 : 1.0);
+  vec3 dir = normalize(vec3(cos(ang), -0.55 - 0.5 * h.z, sin(ang)));
+  vec3 kink = step == 0 ? vec3(0.0)
+    : vec3((h.y - 0.5) * 0.10, -0.03, (h.z - 0.5) * 0.10);
+  return base + dir * len + kink;
+}
+#endif
+
+#ifdef FANTASY_FROST
+// 霜華の結晶枝の点。核 center から、傾いた平面 (bu,bv) 上で角度 ang・
+// 半径 rad の位置。わずかなうねりで手描きの結晶らしくする。
+vec3 fcFrostPoint(vec3 center, vec3 bu, vec3 bv, float ang, float rad, float seed){
+  vec3 h = fcHash33(vec3(seed * 1.31, ang * 2.17, rad * 5.3));
+  float wob = (h.x - 0.5) * 0.05 * rad;
+  return center + (bu * cos(ang + wob) + bv * sin(ang + wob)) * rad
+       + vec3(0.0, (h.y - 0.5) * 0.045 * rad, 0.0);
+}
+// 結晶枝1本の寄与。birth は成長フロントに対する出現位置（0..1）、
+// front が birth を越えると枝先が伸びながら現れる。
+float fcFrostSeg(vec3 pos, vec3 rayEnd, vec3 d, vec3 a, vec3 b,
+                 float birth, float front, float radius, float seed){
+  float local = clamp((front - birth) / 0.16, 0.0, 1.0);
+  if(local <= 0.001) return 0.0;
+  vec3 tip = mix(a, b, local);
+  float dist2 = fcSegSegDist2(pos, rayEnd, a, tip - a);
+  float core = exp(-dist2 / (radius * radius));
+  float halo = exp(-dist2 / (radius * radius * 16.0)) * 0.16;
+  // 結晶面のきらめき: 枝を横から見る角度で強く、枝ごとに位相が違う
+  vec3 dir = normalize(b - a + vec3(1e-5));
+  float side = 1.0 - abs(dot(dir, d));
+  float glint = pow(side, 6.0) * (0.55 + 0.45 * sin(uTime * 0.7 + seed * 17.0));
+  return (core * (0.55 + 0.85 * glint) + halo) * smoothstep(0.0, 0.25, local);
+}
+#endif
 #endif
 
 vec4 evalFantasyCore(vec3 pos, vec3 d, float segLen, float ior, int bounce){
@@ -211,6 +278,175 @@ vec4 evalFantasyCore(vec3 pos, vec3 d, float segLen, float ior, int bounce){
     }
   }
   float bounceAtt = bounce == 0 ? 1.0 : 0.38;
+  return vec4(acc * uCoreStrength * bounceAtt, 0.0);
+#elif defined(FANTASY_THUNDER)
+  // 封雷：出来事型。普段は帯電した雲が微かに光るだけで静かで、
+  // 数秒に1回、枝分かれした稲妻が一瞬走る。閃光は短い二重閃光＋
+  // 残光で、頻度と明るさに上限を付けておもちゃ感を避ける。
+  // 稲妻は主経路6線分＋枝4本×2線分の解析的線分群で、光線区間との
+  // 最接近距離で評価する。経路は閃光ごとにハッシュで変わる。
+  vec3 acc = vec3(0.0);
+  float maxSeg = min(segLen, 1.65);
+  // --- 閃光のスケジュール: 5.2秒の枠の中で、開始位置は枠ごとにずらす ---
+  float slotLen = 5.2;
+  float slot = floor(t / slotLen);
+  float slotPh = fract(t / slotLen);
+  vec3 sh = fcHash33(vec3(slot * 1.93, 3.7, 9.4));
+  float strikeAt = 0.12 + 0.62 * sh.x;          // 枠内の閃光位置
+  float dt = (slotPh - strikeAt) * slotLen;     // 閃光からの経過秒（負なら前）
+  // 前の枠の残光も拾う（枠境界で途切れないように）
+  float slotPrev = slot - 1.0;
+  vec3 shPrev = fcHash33(vec3(slotPrev * 1.93, 3.7, 9.4));
+  float dtPrev = (slotPh + 1.0 - (0.12 + 0.62 * shPrev.x)) * slotLen;
+  float strikeId = slot;
+  if(dt < 0.0 && dtPrev < 0.9){ dt = dtPrev; strikeId = slotPrev; sh = shPrev; }
+  // 二重閃光: 主閃光＋0.09秒後の弱い再閃光、その後は残光が減衰
+  float flash = 0.0;
+  if(dt >= 0.0){
+    flash = exp(-dt * 26.0)
+          + 0.55 * exp(-abs(dt - 0.09) * 30.0) * step(0.04, dt)
+          + 0.16 * exp(-dt * 4.5);
+  }
+  float strikeAmp = 0.75 + 0.45 * sh.y;         // 閃光ごとの強さのばらつき
+  // --- 帯電した雲（静かなときの微光＋閃光で照らされる） ---
+  float stepLen = maxSeg / 5.0;
+  float charge = 0.75 + 0.25 * sin(t * 0.45);   // ゆっくりした帯電のうねり
+  for(int i = 0; i < 5; i++){
+    float s = (float(i) + 0.5) * stepLen;
+    vec3 sp = pos + d * s;
+    float env = 1.0 - smoothstep(0.55, 1.0,
+        length(vec3(sp.x / 0.84, sp.y / 0.50, sp.z / 0.84)));
+    if(env <= 0.003) continue;
+    float n1 = fbm(sp * 1.7 + vec3(t * 0.020, 0.0, t * 0.014));
+    float n2 = fbm(sp * 3.4 - vec3(1.9, t * 0.012, 4.2));
+    float dens = smoothstep(0.38, 0.85, n1 * 0.72 + n2 * 0.40) * env;
+    vec3 cloudCol = mix(vec3(0.05, 0.07, 0.22), vec3(0.16, 0.12, 0.38),
+                        smoothstep(0.35, 0.85, n2));
+    cloudCol *= mix(vec3(1.0), uCoreColor * 1.3, 0.20);
+    // 静かな微光は控えめに。閃光の瞬間だけ雲全体が青紫に照らされる
+    acc += cloudCol * dens * stepLen * (0.55 * charge + 2.6 * flash * strikeAmp);
+    acc += vec3(0.010, 0.014, 0.045) * env * stepLen * charge;
+  }
+  // --- 稲妻本体（閃光と残光の間だけ評価） ---
+  if(flash > 0.004){
+    vec3 rayEnd = d * maxSeg;
+    float bolt = 0.0;
+    // 主経路 6線分
+    vec3 prev = fcBoltMain(strikeId, 0);
+    for(int i = 1; i <= 6; i++){
+      vec3 cur = fcBoltMain(strikeId, i);
+      float dist2 = fcSegSegDist2(pos, rayEnd, prev, cur - prev);
+      float core = exp(-dist2 / 0.000036);            // 芯の半径 約0.006
+      float halo = exp(-dist2 / 0.0016) * 0.20;       // 青紫ハロー 約0.04
+      bolt += core + halo;
+      prev = cur;
+    }
+    // 枝 4本 × 2線分（主経路より細く暗い）
+    for(int br = 0; br < 4; br++){
+      vec3 b0 = fcBoltMain(strikeId, br + 1);
+      vec3 b1 = fcBoltBranch(strikeId, br, 0);
+      vec3 b2 = fcBoltBranch(strikeId, br, 1);
+      float dA = fcSegSegDist2(pos, rayEnd, b0, b1 - b0);
+      float dB = fcSegSegDist2(pos, rayEnd, b1, b2 - b1);
+      bolt += 0.55 * (exp(-dA / 0.000016) + exp(-dB / 0.000016));
+      bolt += 0.10 * (exp(-dA / 0.0012) + exp(-dB / 0.0012));
+    }
+    // 芯は白〜青白、ハロー側は青紫。明るさに上限を付ける
+    vec3 boltCol = mix(vec3(0.45, 0.52, 1.15), vec3(0.92, 0.96, 1.08),
+                       clamp(bolt, 0.0, 1.0));
+    boltCol *= mix(vec3(1.0), uCoreColor * 1.25, 0.15);
+    acc += boltCol * min(bolt, 1.6) * flash * strikeAmp * 2.4;
+  }
+  float bounceAtt = bounce == 0 ? 1.0 : 0.42;
+  return vec4(acc * uCoreStrength * bounceAtt, 0.0);
+#elif defined(FANTASY_FROST)
+  // 霜華：成長と消滅のサイクル型。六角形の結晶枝が核からゆっくり
+  // 育ち、全体が白く曇り、やがて溶けて澄んでいく。枝は解析的な
+  // 線分群で、光線区間との最接近距離で評価する。細さと角度で光る
+  // 結晶面のきらめきで、白い内包物ではなく氷らしく見せる。
+  vec3 acc = vec3(0.0);
+  float maxSeg = min(segLen, 1.65);
+  vec3 rayEnd = d * maxSeg;
+  // --- 成長サイクル: 36秒周期。開いた直後から育ちかけが見えるよう位相をずらす ---
+  float cyc = fract(t / 36.0 + 0.12);
+  float grow = smoothstep(0.02, 0.42, cyc);                    // 育つ
+  float melt = smoothstep(0.60, 0.92, cyc);                    // 溶ける
+  float front = grow * (1.0 - melt);                           // 成長フロント
+  float cloudAmt = smoothstep(0.25, 0.55, cyc) * (1.0 - smoothstep(0.62, 0.95, cyc));
+  // --- 結晶枝: 主核1つ＋副核2つ、各6方向の六角対称 ---
+  float crystal = 0.0;
+  int nucCount = bounce == 0 ? 3 : 1;   // 全反射側は主核だけ（負荷対策）
+  for(int nuc = 0; nuc < 3; nuc++){
+    if(nuc >= nucCount) break;
+    vec3 center; vec3 bu; vec3 bv; float maxR; float seed0;
+    if(nuc == 0){
+      center = vec3(0.0, 0.0, 0.0);
+      bu = normalize(vec3(1.0, 0.10, 0.16));
+      bv = normalize(vec3(-0.16, 0.30, 1.0));
+      maxR = 0.72; seed0 = 3.1;
+    } else if(nuc == 1){
+      center = vec3(0.42, -0.20, -0.30);
+      bu = normalize(vec3(0.8, -0.25, -0.5));
+      bv = normalize(vec3(0.45, 0.35, 0.82));
+      maxR = 0.34; seed0 = 7.7;
+    } else {
+      center = vec3(-0.44, 0.16, 0.34);
+      bu = normalize(vec3(-0.6, 0.30, 0.75));
+      bv = normalize(vec3(0.85, -0.15, 0.5));
+      maxR = 0.30; seed0 = 11.3;
+    }
+    float nucFront = clamp(front * 1.15 - float(nuc) * 0.10, 0.0, 1.0);
+    if(nucFront <= 0.001) continue;
+    for(int arm = 0; arm < 6; arm++){
+      float ang = float(arm) * 1.04720 + seed0;
+      // 主枝: 3区間。半径方向に伸び、先ほど細い
+      vec3 prev = center;
+      for(int k = 0; k < 3; k++){
+        float r1 = maxR * (0.36 + 0.32 * float(k));
+        vec3 cur = fcFrostPoint(center, bu, bv, ang, r1, seed0 + float(arm));
+        float birth = float(k) * 0.30;
+        crystal += fcFrostSeg(pos, rayEnd, d, prev, cur, birth, nucFront,
+                              0.011 - 0.0025 * float(k), seed0 + float(arm * 3 + k));
+        // 側枝: 主枝の節から±60°へ。六角形の霜らしい分岐
+        if(k >= 1){
+          for(int sd = 0; sd < 2; sd++){
+            float sang = ang + (sd == 0 ? 1.04720 : -1.04720);
+            float slen = maxR * (k == 1 ? 0.30 : 0.20);
+            vec3 send = prev + (bu * cos(sang) + bv * sin(sang)) * slen;
+            crystal += 0.8 * fcFrostSeg(pos, rayEnd, d, prev, send,
+                              birth + 0.10, nucFront, 0.0065,
+                              seed0 + float(arm * 7 + k * 2 + sd));
+          }
+        }
+        prev = cur;
+      }
+    }
+  }
+  // --- 白い曇り（育ちきった頃に全体が曇り、溶けると澄む） ---
+  float stepLen = maxSeg / 5.0;
+  for(int i = 0; i < 5; i++){
+    float s = (float(i) + 0.5) * stepLen;
+    vec3 sp = pos + d * s;
+    float env = 1.0 - smoothstep(0.55, 1.0,
+        length(vec3(sp.x / 0.84, sp.y / 0.50, sp.z / 0.84)));
+    if(env <= 0.003) continue;
+    float n1 = fbm(sp * 2.0 + vec3(1.3, 4.1, 2.2));
+    float dens = smoothstep(0.40, 0.85, n1) * env;
+    vec3 mistCol = mix(vec3(0.30, 0.45, 0.62), vec3(0.62, 0.76, 0.90),
+                       smoothstep(0.4, 0.9, n1));
+    mistCol *= mix(vec3(1.0), uCoreColor * 1.25, 0.18);
+    acc += mistCol * dens * stepLen * (0.10 + 0.55 * cloudAmt);
+    // 澄んだときの淡い水色の奥行き
+    acc += vec3(0.020, 0.045, 0.070) * env * stepLen * (1.0 - cloudAmt * 0.6);
+  }
+  // 結晶は白〜淡青。芯だけわずかに白く、明るさに上限を付ける
+  vec3 iceCol = mix(vec3(0.55, 0.72, 0.98), vec3(0.94, 0.98, 1.02),
+                    clamp(crystal, 0.0, 1.0));
+  iceCol *= mix(vec3(1.0), uCoreColor * 1.2, 0.15);
+  acc += iceCol * min(crystal, 1.5) * 1.00;
+  float bounceAtt = bounce == 0 ? 1.0 : 0.40;
+  // 遮蔽(alpha)は使わない: 結晶の周りに黒い縁取りが出るため。
+  // 曇りは霧の体積サンプリング側で出す。
   return vec4(acc * uCoreStrength * bounceAtt, 0.0);
 #else
   return vec4(0.0);
