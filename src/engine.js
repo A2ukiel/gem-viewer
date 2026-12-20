@@ -119,11 +119,11 @@ export function createEngine(canvas, opts, shaders) {
     velPitch: 0,
     velRoll: 0,
     playing: options.playing !== undefined ? !!options.playing : (!reduceMotion && !softwareGL),
-    speed: numOr(options.speed, 0.55), // Y軸回転速度（rad/s）
-    shadowStrength: clamp(numOr(options.shadowStrength, 1.0), 0, 2), // 影の強さ（プリセット値への倍率）
-    shadowSize: clamp(numOr(options.shadowSize, 15), 5, 40), // 頭影コーンの半頂角（度）
-    lightIntensity: clamp(numOr(options.lightIntensity, 1.0), 0, 4), // 閃光光源の光度（プリセット値への倍率）
-    glareStrength: clamp(numOr(options.glareStrength, 1.0), 0, 4), // ブルーム＋スターグレアの強さ（倍率）
+    speed: numOr(options.speed, 0.33), // Y軸回転速度（rad/s）
+    shadowStrength: clamp(numOr(options.shadowStrength, 1.3), 0, 2), // 影の強さ（プリセット値への倍率）
+    shadowSize: clamp(numOr(options.shadowSize, 18), 5, 40), // 頭影コーンの半頂角（度）
+    lightIntensity: clamp(numOr(options.lightIntensity, 2.0), 0, 4), // 閃光光源の光度（プリセット値への倍率）
+    glareStrength: clamp(numOr(options.glareStrength, 1.5), 0, 4), // ブルーム＋スターグレアの強さ（倍率）
     dispersion: numOr(options.dispersion, numOr(options.fire, 2.6)),
     inclusion: numOr(options.inclusion, 1.0),
     preset: findIndex(PRESETS, options.lighting, 0, '照明'),
