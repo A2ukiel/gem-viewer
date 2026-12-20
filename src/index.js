@@ -1,0 +1,78 @@
+/*
+ * GemRenderer ES Module エントリポイント
+ * ビルド不要で GitHub Pages 上から直接 import できる構成。
+ */
+import {
+  buildRound,
+  buildEmerald,
+  buildPrincess,
+  CUTS,
+  CABOCHON,
+  SPHERE,
+  planeDataOf,
+  registerCut
+} from './cuts.js';
+import { STONES, MATERIAL_TYPES, registerMaterialType, registerStone } from './stones.js';
+import { PRESETS } from './lighting.js';
+import { INCLUSION_RECIPES, registerInclusionRecipe } from './inclusions.js';
+import { CUSTOM_EFFECTS, CUSTOM_PATTERNS, CUSTOM_TINTS } from './custom.js';
+import { loadShaders, getCachedShaders } from './shader-loader.js';
+import { createEngine } from './engine.js';
+
+export function create(canvas, opts) {
+  const shaders = getCachedShaders();
+  if (!shaders) {
+    throw new Error('シェーダーが未読み込みです。先に loadShaders() または createAsync() を呼んでください。');
+  }
+  return createEngine(canvas, opts, shaders);
+}
+
+export async function createAsync(canvas, opts = {}) {
+  const shaders = await loadShaders({
+    baseUrl: opts.shaderBaseUrl,
+    version: opts.shaderVersion
+  });
+  return createEngine(canvas, opts, shaders);
+}
+
+export const GemRenderer = {
+  version: '2.0.0-esm',
+  loadShaders,
+  create,
+  createAsync,
+  materialTypes: MATERIAL_TYPES,
+  registerMaterialType,
+  cuts: CUTS,
+  registerCut,
+  buildCutPlanes: { round: buildRound, emerald: buildEmerald, princess: buildPrincess },
+  cabochon: CABOCHON,
+  sphere: SPHERE,
+  planeDataOf,
+  stones: STONES,
+  registerStone,
+  customEffects: CUSTOM_EFFECTS,
+  customPatterns: CUSTOM_PATTERNS,
+  customTints: CUSTOM_TINTS,
+  lightingPresets: PRESETS,
+  inclusionRecipes: INCLUSION_RECIPES,
+  registerInclusionRecipe
+};
+
+export {
+  loadShaders,
+  createEngine,
+  CUTS,
+  STONES,
+  PRESETS,
+  MATERIAL_TYPES,
+  INCLUSION_RECIPES,
+  CUSTOM_EFFECTS,
+  CUSTOM_PATTERNS,
+  CUSTOM_TINTS,
+  registerCut,
+  registerStone,
+  registerMaterialType,
+  registerInclusionRecipe
+};
+
+export default GemRenderer;

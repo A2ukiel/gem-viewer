@@ -1,0 +1,1102 @@
+/*
+ * WebGL 描画エンジン＋インスタンス操作API
+ * 各石種パラメータ・カット・照明・シェーダー・環境マップ・操作は
+ * それぞれ独立したモジュールから受け取る。
+ */
+import { CUTS, planeDataOf } from './cuts.js';
+import { STONES, MATERIAL_TYPES, MATERIAL_CODE } from './stones.js';
+import { INCLUSION_RECIPES, CUSTOM_UNIFIED_RECIPE } from './inclusions.js';
+import { SPECTRAL_RGB, PRESETS, cloneParams, lerpParams } from './lighting.js';
+import {
+  CUSTOM_EFFECTS,
+  CUSTOM_PATTERNS,
+  CUSTOM_TINTS,
+  customCatalogEntry,
+  defaultCustomConfig,
+  normalizeCustom,
+  copyCustomConfig,
+  buildCustomStone
+} from './custom.js';
+import { makeIndividual, makeIndividualFromId } from './individual.js';
+import { clamp, numOr, findIndex } from './utils.js';
+import { buildGemFragmentSource } from './shader-loader.js';
+import { createEnvMap } from './env-map.js';
+import { attachControls } from './controls.js';
+
+const UNIFORM_NAMES = [
+  'uPlanes[0]', 'uRot', 'uAspect', 'uTanHalf', 'uYOffset', 'uDist', 'uDispersion',
+  'uBound2', 'uIor', 'uDispersionBase', 'uAbsAlongA', 'uAbsAlongB',
+  'uAbsAcrossA', 'uAbsAcrossB', 'uSpecA', 'uSpecB', 'uTint', 'uBase',
+  'uSharpScale', 'uIntScale', 'uEnvRotX', 'uSparkle', 'uStrip', 'uSoft',
+  'uShadow', 'uEnvSway', 'uHeadSway', 'uBgTop', 'uBgBottom',
+  'uFluor', 'uGain', 'uEdge', 'uDesat', 'uHalo',
+  'uInclStrength', 'uScatterGain', 'uScatterTint',
+  'uSeedRot', 'uSeedOffset', 'uSeedDensity', 'uSeedIncl', 'uStoneTint',
+  'uPedestal', 'uProngs[0]', 'uGirdleY', 'uClawY', 'uClawIn', 'uPivotY',
+  'uShadowRadii', 'uShadowMod', 'uCausticTint', 'uCausticStrength',
+  'uPose', 'uTime', 'uMaterial', 'uShape',
+  'uCustom', 'uCustomBaseMaterial', 'uCustomEffectsA', 'uCustomEffectsB',
+  'uCustomPattern', 'uCustomTint', 'uCustomTintAmt', 'uCustomHue', 'uEnvTex'
+];
+
+const HOME = { yaw: 0.35, pitch: 1.22, dist: 3.7 };
+
+function swayYaw(p) {
+  return 0.52 * (Math.sin(p * 0.45)
+    + 0.42 * (Math.sin(p * 0.83 + 0.7) - Math.sin(0.7))
+    + 0.22 * (Math.sin(p * 1.37 + 1.9) - Math.sin(1.9))) / 1.64
+    + 0.30 * Math.pow(0.5 + 0.5 * Math.sin(p * 0.11 + 0.5), 8) * Math.sin(p * 0.45);
+}
+
+function swayPitch(p) {
+  return 0.15 * (Math.sin(p * 0.33 + 0.9) - Math.sin(0.9))
+    + 0.07 * (Math.sin(p * 0.71 + 2.1) - Math.sin(2.1))
+    - 0.26 * Math.pow(0.5 + 0.5 * Math.sin(p * 0.16 - 1.2), 6);
+}
+
+function shaderCodeOf(stone) {
+  return stone.shaderCode !== undefined
+    ? stone.shaderCode : (MATERIAL_CODE[stone.materialType] || 0);
+}
+
+export function createEngine(canvas, opts, shaders) {
+  const options = opts || {};
+  const ctxOpts = { antialias: false, alpha: false };
+  const gl2 = options.webgl1Only ? null : canvas.getContext('webgl2', ctxOpts);
+  const isWebGL2 = !!gl2;
+  const gl = gl2 || canvas.getContext('webgl', ctxOpts) || canvas.getContext('experimental-webgl');
+  if (!gl) {
+    if (options.onError) options.onError(new Error('WebGLが使えません'));
+    return null;
+  }
+  const hdrFloatExt = isWebGL2
+    ? (gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'))
+    : null;
+  const hdrFloatOK = !!(isWebGL2 && hdrFloatExt);
+
+  const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+  const rendererName = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : '';
+  let softwareGL = /swiftshader|llvmpipe|software/i.test(rendererName);
+  const parallelCompile = gl.getExtension('KHR_parallel_shader_compile');
+
+  function compile(type, src, async) {
+    const sh = gl.createShader(type);
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    if (!async && !gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+      console.error(gl.getShaderInfoLog(sh));
+      throw new Error('shader compile failed');
+    }
+    return sh;
+  }
+
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+
+  const envMap = createEnvMap(gl, buf, compile, shaders.postVert, shaders.envFrag, {
+    isWebGL2,
+    hdrFloatOK,
+    softwareGL
+  });
+
+  const gemPrograms = {};
+  let prog = null, U = null, aPos = -1;
+  let pendingProgram = null;
+  let precompileProgram = null;
+  let precompileAt = 0;
+  let precompileQueue = [];
+  let dirty = true;
+  let destroyed = false;
+
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const initialCustom = normalizeCustom(options.custom || {}, defaultCustomConfig());
+  if (
+    options.custom === undefined &&
+    options.cut !== undefined &&
+    STONES[findIndex(STONES, options.stone, 10, '石種')].key === 'custom'
+  ) {
+    initialCustom.shape = CUTS[findIndex(CUTS, options.cut, 0, 'カット')].key;
+  }
+
+  const state = {
+    yaw: HOME.yaw,
+    pitch: HOME.pitch,
+    dist: HOME.dist,
+    velYaw: 0,
+    velPitch: 0,
+    playing: options.playing !== undefined ? !!options.playing : (!reduceMotion && !softwareGL),
+    speed: numOr(options.speed, numOr(options.sway, 0.55)),
+    dispersion: numOr(options.dispersion, numOr(options.fire, 2.6)),
+    inclusion: numOr(options.inclusion, 1.0),
+    preset: findIndex(PRESETS, options.lighting, 0, '照明'),
+    stone: findIndex(STONES, options.stone, 10, '石種'),
+    cut: findIndex(CUTS, options.cut, 0, 'カット'),
+    custom: initialCustom,
+    customStone: buildCustomStone(initialCustom),
+    tonemap: options.tonemap === 'neutral' ? 'neutral' : 'agx',
+    dragging: false,
+    pedestal: options.pedestal !== undefined ? !!options.pedestal : true,
+    individual: options.individualId ? makeIndividualFromId(options.individualId) : makeIndividual(0)
+  };
+  if (STONES[state.stone].key === 'custom') {
+    state.cut = findIndex(CUTS, state.custom.shape, state.cut, 'カット');
+  }
+
+  let motionPhase = 0;
+  let envParams = cloneParams(PRESETS[state.preset]);
+  let envAnim = null;
+  let envTime = 0;
+
+  function effectiveStone() {
+    const stone = STONES[state.stone];
+    return stone.key === 'custom' ? state.customStone : stone;
+  }
+
+  function effectiveCut() {
+    const stone = STONES[state.stone];
+    if (stone.key === 'custom') {
+      for (let ci = 0; ci < CUTS.length; ci++) {
+        if (CUTS[ci].key === state.custom.shape) return CUTS[ci];
+      }
+    }
+    const material = MATERIAL_TYPES[stone.materialType || 'faceted-transparent'];
+    if (material && (material.geometry === 'cabochon' || material.geometry === 'sphere')) {
+      for (let i = 0; i < CUTS.length; i++) {
+        if (CUTS[i].key === material.geometry) return CUTS[i];
+      }
+    }
+    return CUTS[state.cut];
+  }
+
+  function ensureProgramReady(gp) {
+    if (gp.ready) return;
+    gp.shaders.forEach((sh) => {
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+        console.error(gl.getShaderInfoLog(sh));
+        throw new Error('shader compile failed');
+      }
+    });
+    if (!gl.getProgramParameter(gp.prog, gl.LINK_STATUS)) {
+      console.error(gl.getProgramInfoLog(gp.prog));
+      throw new Error('shader link failed');
+    }
+    const u = {};
+    UNIFORM_NAMES.forEach((name) => {
+      u[name] = gl.getUniformLocation(gp.prog, name);
+    });
+    gp.U = u;
+    gp.aPos = gl.getAttribLocation(gp.prog, 'aPos');
+    gp.ready = true;
+  }
+
+  function activateProgram(gp) {
+    dirty = true;
+    ensureProgramReady(gp);
+    prog = gp.prog;
+    U = gp.U;
+    aPos = gp.aPos;
+    gl.useProgram(prog);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.enableVertexAttribArray(aPos);
+    gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+  }
+
+  function cancelPendingProgram() {
+    if (pendingProgram && pendingProgram.timer) {
+      clearTimeout(pendingProgram.timer);
+    }
+    pendingProgram = null;
+  }
+
+  function notifyProgramChange(compiling, key) {
+    if (typeof options.onProgramChange === 'function') {
+      options.onProgramChange({
+        compiling: !!compiling,
+        key: key || '',
+        stone: effectiveStone()
+      });
+    }
+  }
+
+  function programKeyFor(stone) {
+    const isCustomStone = stone.materialType === 'custom';
+    const unifiedCustom = isCustomStone && !softwareGL;
+    const customCfg = isCustomStone && stone.custom ? stone.custom : defaultCustomConfig();
+    if (!isCustomStone) {
+      if (stone.materialType === 'faceted-transparent' || INCLUSION_RECIPES[stone.inclusion || stone.key]) {
+        return stone.key;
+      }
+      return 'polished-' + shaderCodeOf(stone);
+    }
+    if (unifiedCustom) return 'custom-unified';
+    const shapePolished = customCfg.shape === 'cabochon' || customCfg.shape === 'sphere';
+    const swCategory = stone.baseShaderCode > 0
+      ? (shapePolished ? 'Cp' : 'Cf') : (shapePolished ? 'B' : 'A');
+    return 'custom-' + swCategory + '-' + customCfg.pattern + '-'
+      + stone.baseShaderCode + '-' + customCfg.effects.slice().sort().join('.');
+  }
+
+  function pollPendingProgram() {
+    if (!pendingProgram || !pendingProgram.gp) return;
+    const gp = pendingProgram.gp;
+    if (
+      parallelCompile &&
+      !gp.ready &&
+      !gl.getProgramParameter(gp.prog, parallelCompile.COMPLETION_STATUS_KHR)
+    ) {
+      return;
+    }
+    const pending = pendingProgram;
+    pendingProgram = null;
+    if (precompileProgram === gp) precompileProgram = null;
+    try {
+      activateProgram(gp);
+    } catch (err) {
+      console.error(err);
+      if (options.onError) options.onError(err);
+      notifyProgramChange(false, pending.key);
+      return;
+    }
+    if (pending.apply) pending.apply();
+    notifyProgramChange(false, pending.key);
+  }
+
+  function pollPrecompile() {
+    if (!parallelCompile || destroyed) return;
+    if (precompileProgram) {
+      const gp = precompileProgram;
+      if (
+        !gp.ready &&
+        gl.getProgramParameter(gp.prog, parallelCompile.COMPLETION_STATUS_KHR)
+      ) {
+        precompileProgram = null;
+        try { ensureProgramReady(gp); } catch (err) { console.error(err); }
+      }
+      return;
+    }
+    if (precompileAt && performance.now() >= precompileAt && prog && !pendingProgram) {
+      const stone = precompileQueue.shift();
+      if (!stone) { precompileAt = 0; return; }
+      precompileAt = performance.now() + 400;
+      useGemProgram(stone, null, true);
+    }
+  }
+
+  function useGemProgram(stone, apply, precompileOnly) {
+    const material = MATERIAL_TYPES[stone.materialType || 'faceted-transparent'];
+    if (!material || material.status !== 'implemented') {
+      throw new Error('未実装の材質タイプです: ' + (stone.materialType || '(なし)'));
+    }
+    let recipe = INCLUSION_RECIPES[stone.inclusion || stone.key];
+    if (!recipe) {
+      if (stone.materialType === 'faceted-transparent' || stone.materialType === 'custom') {
+        throw new Error('内包物レシピがありません: ' + (stone.inclusion || stone.key));
+      }
+      recipe = { inclBody: 'return vec3(0.0, 0.0, 1.0);', crackBody: '' };
+    }
+    const isCustomStone = stone.materialType === 'custom';
+    const unifiedCustom = isCustomStone && !softwareGL;
+    const customCfg = isCustomStone && stone.custom ? stone.custom : defaultCustomConfig();
+    if (unifiedCustom) recipe = CUSTOM_UNIFIED_RECIPE;
+
+    let swCategory = '';
+    if (isCustomStone && !unifiedCustom) {
+      const shapePolished = customCfg.shape === 'cabochon' || customCfg.shape === 'sphere';
+      swCategory = stone.baseShaderCode > 0
+        ? (shapePolished ? 'Cp' : 'Cf') : (shapePolished ? 'B' : 'A');
+    }
+    const programKey = programKeyFor(stone);
+
+    function buildProgram(syncCompile) {
+      const p = gl.createProgram();
+      const asyncCompile = !!parallelCompile && !syncCompile;
+      const vertShader = compile(gl.VERTEX_SHADER, shaders.vert, asyncCompile);
+      gl.attachShader(p, vertShader);
+
+      let defines = '';
+      if (envMap.ok) {
+        defines += '#define ENV_BAKED\n';
+        if (envMap.isFloat) defines += '#define ENV_HDR_FLOAT\n';
+      }
+      if (hdrOutEnabled) defines += '#define HDR_OUT\n';
+      if (isCustomStone && !unifiedCustom) {
+        defines += '#define SW_SIMPLE_ENV\n';
+        if (swCategory === 'A') {
+          defines += '#define SW_TRACE_ONLY\n#define SW_FACETED_ENTRY\n';
+        } else if (swCategory === 'B') {
+          defines += '#define SW_POLISHED_ONLY\n#define SW_POLISHED_ENTRY\n';
+        } else {
+          defines += '#define SW_POLISHED_ONLY\n#define SW_OPAQUE_ONLY\n'
+            + (swCategory === 'Cp' ? '#define SW_POLISHED_ENTRY\n' : '#define SW_FACETED_ENTRY\n');
+        }
+        if (stone.baseShaderCode > 0) defines += `#define SHADE_${stone.baseShaderCode}\n`;
+        const patCode = customCatalogEntry(CUSTOM_PATTERNS, customCfg.pattern, '模様').code;
+        if (patCode > 0) defines += `#define PATTERN_${patCode}\n`;
+        customCfg.effects.forEach((k) => { defines += `#define EFFECT_${k.toUpperCase()}\n`; });
+      } else if (!isCustomStone && stone.materialType === 'faceted-transparent') {
+        // 既存の透明ファセット石は SHADE_1..12 を使わないため除外
+      } else if (!isCustomStone) {
+        defines += '#define SW_POLISHED_ONLY\n#define SW_OPAQUE_ONLY\n#define SW_POLISHED_ENTRY\n';
+        const ownCode = shaderCodeOf(stone);
+        if (ownCode > 0) defines += `#define SHADE_${ownCode}\n`;
+      } else {
+        for (let dc = 1; dc <= 12; dc++) defines += `#define SHADE_${dc}\n`;
+        if (unifiedCustom) {
+          for (let pc = 1; pc <= 7; pc++) defines += `#define PATTERN_${pc}\n`;
+          CUSTOM_EFFECTS.forEach((ef) => { defines += `#define EFFECT_${ef.key.toUpperCase()}\n`; });
+        }
+      }
+      if (softwareGL && isCustomStone) {
+        defines = '#pragma optimize(off)\n' + defines;
+      }
+
+      const fragSrc = buildGemFragmentSource({
+        shaders,
+        recipe,
+        isCustomStone,
+        softwareGL,
+        defines
+      });
+      const fragShader = compile(gl.FRAGMENT_SHADER, fragSrc, asyncCompile);
+      gl.attachShader(p, fragShader);
+      gl.linkProgram(p);
+      const built = { prog: p, U: null, aPos: -1, ready: false, shaders: [vertShader, fragShader] };
+      gemPrograms[programKey] = built;
+      return built;
+    }
+
+    let gp = gemPrograms[programKey];
+    if (precompileOnly) {
+      if (!parallelCompile) return false;
+      if (!gp) gp = buildProgram(false);
+      if (!gp.ready) precompileProgram = gp;
+      return gp.ready;
+    }
+    if (gp && gp.ready) {
+      cancelPendingProgram();
+      activateProgram(gp);
+      if (apply) apply();
+      return true;
+    }
+    if (!prog && !pendingProgram) {
+      if (options.asyncInit && parallelCompile) {
+        if (!gp) gp = buildProgram(false);
+        pendingProgram = { key: programKey, gp, apply: apply || null };
+        notifyProgramChange(true, programKey);
+        pollPendingProgram();
+        return !pendingProgram;
+      }
+      if (!gp) gp = buildProgram(true);
+      activateProgram(gp);
+      if (apply) apply();
+      return true;
+    }
+    if (parallelCompile && (isCustomStone || !softwareGL)) {
+      if (!gp) gp = buildProgram(false);
+      cancelPendingProgram();
+      pendingProgram = { key: programKey, gp, apply: apply || null };
+      notifyProgramChange(true, programKey);
+      pollPendingProgram();
+      return !pendingProgram;
+    }
+    if (isCustomStone && !parallelCompile) {
+      cancelPendingProgram();
+      const pending = { key: programKey, gp: gp || null, apply: apply || null, timer: 0 };
+      pendingProgram = pending;
+      notifyProgramChange(true, programKey);
+      pending.timer = setTimeout(() => {
+        if (pendingProgram !== pending || destroyed) return;
+        pendingProgram = null;
+        try {
+          const built = pending.gp || buildProgram(true);
+          activateProgram(built);
+        } catch (err) {
+          console.error(err);
+          if (options.onError) options.onError(err);
+          notifyProgramChange(false, pending.key);
+          return;
+        }
+        if (pending.apply) pending.apply();
+        notifyProgramChange(false, pending.key);
+      }, 30);
+      return false;
+    }
+    cancelPendingProgram();
+    if (!gp) gp = buildProgram(true);
+    activateProgram(gp);
+    if (apply) apply();
+    return true;
+  }
+
+  // 分離ブルーム用シェーダー（1/2 解像度・2パス）
+  const blurProg = gl.createProgram();
+  gl.attachShader(blurProg, compile(gl.VERTEX_SHADER, shaders.postVert));
+  gl.attachShader(blurProg, compile(gl.FRAGMENT_SHADER, shaders.blurFrag));
+  gl.linkProgram(blurProg);
+  if (!gl.getProgramParameter(blurProg, gl.LINK_STATUS)) {
+    console.error(gl.getProgramInfoLog(blurProg));
+    throw new Error('blur shader link failed');
+  }
+  const blurAPos = gl.getAttribLocation(blurProg, 'aPos');
+  const blurUTex = gl.getUniformLocation(blurProg, 'uTex');
+  const blurUDir = gl.getUniformLocation(blurProg, 'uDir');
+  const blurUExtract = gl.getUniformLocation(blurProg, 'uExtract');
+  const blurUThreshold = gl.getUniformLocation(blurProg, 'uThreshold');
+
+  // ポストプロセス（FXAA + リニアHDRブルーム + AgX Punchy / Khronos PBR Neutral）
+  const prog2 = gl.createProgram();
+  gl.attachShader(prog2, compile(gl.VERTEX_SHADER, shaders.postVert));
+  gl.attachShader(prog2, compile(gl.FRAGMENT_SHADER, shaders.postFrag));
+  gl.linkProgram(prog2);
+  if (!gl.getProgramParameter(prog2, gl.LINK_STATUS)) {
+    console.error(gl.getProgramInfoLog(prog2));
+    throw new Error('post shader link failed');
+  }
+  const aPos2 = gl.getAttribLocation(prog2, 'aPos');
+  const uTexLoc = gl.getUniformLocation(prog2, 'uTex');
+  const uBloomTexLoc = gl.getUniformLocation(prog2, 'uBloomTex');
+  const uTexelLoc = gl.getUniformLocation(prog2, 'uTexel');
+  const uBloomStrengthLoc = gl.getUniformLocation(prog2, 'uBloomStrength');
+  const uTonemapLoc = gl.getUniformLocation(prog2, 'uTonemap');
+  const uExposureLoc = gl.getUniformLocation(prog2, 'uExposure');
+
+  let bloomTex = null, bloomFbo = null;
+  let blurTexA = null, blurFboA = null, blurTexB = null, blurFboB = null;
+  let bloomOK = false, blurOK = false, hdrOutEnabled = false;
+  let bloomW = 0, bloomH = 0, blurW = 0, blurH = 0;
+
+  function allocRenderTarget(tex, fbo, w, h, useFloat, unit) {
+    gl.activeTexture(unit);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    if (useFloat) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+    } else {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    return gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+  }
+
+  function ensureBloom(w, h) {
+    if (w === bloomW && h === bloomH && bloomFbo) return;
+    bloomW = w;
+    bloomH = h;
+    blurW = Math.max(1, w >> 1);
+    blurH = Math.max(1, h >> 1);
+    if (!bloomTex) {
+      bloomTex = gl.createTexture();
+      bloomFbo = gl.createFramebuffer();
+      blurTexA = gl.createTexture();
+      blurFboA = gl.createFramebuffer();
+      blurTexB = gl.createTexture();
+      blurFboB = gl.createFramebuffer();
+    }
+    if (hdrFloatOK) {
+      bloomOK = allocRenderTarget(bloomTex, bloomFbo, w, h, true, gl.TEXTURE0);
+      hdrOutEnabled = bloomOK;
+      if (bloomOK) {
+        blurOK = allocRenderTarget(blurTexA, blurFboA, blurW, blurH, true, gl.TEXTURE2)
+              && allocRenderTarget(blurTexB, blurFboB, blurW, blurH, true, gl.TEXTURE2);
+      }
+    }
+    if (!bloomOK) {
+      hdrOutEnabled = false;
+      bloomOK = allocRenderTarget(bloomTex, bloomFbo, w, h, false, gl.TEXTURE0);
+      blurOK = false;
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.activeTexture(gl.TEXTURE0);
+  }
+
+  function uploadCut(cut) {
+    if (!prog) return;
+    gl.useProgram(prog);
+    gl.uniform1f(U.uShape, cut.shape === 'sphere' ? 2 : cut.shape === 'cabochon' ? 1 : 0);
+    gl.uniform4fv(U['uPlanes[0]'], planeDataOf(cut));
+    gl.uniform1f(U.uBound2, cut.bound * cut.bound);
+    const prongData = new Float32Array(6 * 4);
+    cut.prongs.forEach((pr, i) => { prongData.set([pr[0], pr[1], pr[2], 1], i * 4); });
+    gl.uniform4fv(U['uProngs[0]'], prongData);
+    gl.uniform1f(U.uGirdleY, cut.girdleY);
+    gl.uniform1f(U.uClawY, cut.clawY);
+    gl.uniform1f(U.uClawIn, cut.clawIn);
+    gl.uniform1f(U.uPivotY, -0.74);
+    gl.uniform2fv(U.uShadowRadii, cut.shadowRadii);
+    gl.uniform1f(U.uShadowMod, cut.shadowMod);
+  }
+
+  function uploadEnv() {
+    if (!prog) return;
+    gl.useProgram(prog);
+    gl.uniform4fv(U.uSpecA, envParams.spectrum.slice(0, 4));
+    gl.uniform4fv(U.uSpecB, envParams.spectrum.slice(4, 8));
+    gl.uniform3fv(U.uTint, envParams.tint);
+    gl.uniform3fv(U.uBase, envParams.base);
+    gl.uniform1f(U.uSharpScale, envParams.sharp);
+    gl.uniform1f(U.uIntScale, envParams.intensity);
+    gl.uniform1f(U.uEnvRotX, envParams.rotX);
+    gl.uniform1f(U.uSparkle, envParams.sparkle);
+    gl.uniform1f(U.uStrip, envParams.strip);
+    gl.uniform1f(U.uSoft, envParams.soft);
+    gl.uniform1f(U.uShadow, envParams.shadow);
+    const m = envParams.motion;
+    gl.uniform2f(U.uEnvSway, Math.sin(envTime * 0.13) * m, Math.sin(envTime * 0.091 + 1.7) * m * 0.55);
+    gl.uniform2f(U.uHeadSway, Math.sin(envTime * 0.07 + 0.6) * m * 0.9, Math.cos(envTime * 0.057) * m * 0.5);
+    gl.uniform3fv(U.uBgTop, envParams.bgTop);
+    gl.uniform3fv(U.uBgBottom, envParams.bgBottom);
+    const stone = effectiveStone();
+    const halo = stone.halo;
+    gl.uniform3fv(U.uHalo, [
+      halo[0] * envParams.haloTint[0] * 1.18,
+      halo[1] * envParams.haloTint[1] * 1.18,
+      halo[2] * envParams.haloTint[2] * 1.18
+    ]);
+    const haloMax = Math.max(halo[0], halo[1], halo[2], 1e-4);
+    gl.uniform3fv(U.uCausticTint, halo.map((v, i) => Math.min(1.2, (0.28 + 0.72 * v / haloMax) * envParams.haloTint[i])));
+    const causticScale = stone.causticScale;
+    gl.uniform1f(
+      U.uCausticStrength,
+      envParams.intensity * (0.30 + 0.55 * envParams.strip)
+        * (0.55 + 0.45 * envParams.shadow)
+        * (causticScale === undefined ? 1.0 : causticScale)
+    );
+    const tint = [0, 0, 0];
+    for (let i = 0; i < 8; i++) {
+      const absAvg = (stone.absAlong[i] + stone.absAcross[i]) * 0.5;
+      const trans = envParams.spectrum[i] * Math.exp(-absAvg * 1.05 * state.individual.density);
+      for (let ch = 0; ch < 3; ch++) tint[ch] += trans * SPECTRAL_RGB[ch][i];
+    }
+    const lum = Math.max(0.2126 * tint[0] + 0.7152 * tint[1] + 0.0722 * tint[2], 1e-4);
+    const tintScale = Math.min(0.78 / lum, 2.4);
+    gl.uniform3fv(U.uStoneTint, tint.map((v) => Math.max(0, v * tintScale)));
+  }
+
+  function uploadStone() {
+    if (!prog) return;
+    gl.useProgram(prog);
+    const stone = effectiveStone();
+    const isCustom = stone.key === 'custom';
+    gl.uniform1f(U.uMaterial, shaderCodeOf(stone));
+    gl.uniform1f(U.uCustom, isCustom ? 1 : 0);
+    gl.uniform1f(U.uCustomBaseMaterial, isCustom ? stone.baseShaderCode : 0);
+    const eff = isCustom ? state.custom.effects : [];
+    gl.uniform4f(
+      U.uCustomEffectsA,
+      eff.indexOf('opal') >= 0 ? 1 : 0,
+      eff.indexOf('band') >= 0 ? 1 : 0,
+      eff.indexOf('schiller') >= 0 ? 1 : 0,
+      eff.indexOf('flash') >= 0 ? 1 : 0
+    );
+    gl.uniform2f(U.uCustomEffectsB, eff.indexOf('star') >= 0 ? 1 : 0, eff.indexOf('pearl') >= 0 ? 1 : 0);
+    gl.uniform1f(U.uCustomPattern, isCustom ? customCatalogEntry(CUSTOM_PATTERNS, state.custom.pattern, '模様').code : 0);
+    const tintDef = isCustom ? customCatalogEntry(CUSTOM_TINTS, state.custom.tint, '色味') : CUSTOM_TINTS[0];
+    gl.uniform3fv(U.uCustomTint, tintDef.rgb);
+    gl.uniform1f(U.uCustomTintAmt, isCustom && stone.baseShaderCode > 0 ? tintDef.amt : 0);
+    gl.uniform1f(U.uCustomHue, isCustom ? (state.custom.hue || 0) * Math.PI / 180 : 0);
+    gl.uniform1f(U.uIor, stone.ior);
+    gl.uniform1f(U.uDispersionBase, stone.dispersion);
+    gl.uniform4fv(U.uAbsAlongA, stone.absAlong.slice(0, 4));
+    gl.uniform4fv(U.uAbsAlongB, stone.absAlong.slice(4, 8));
+    gl.uniform4fv(U.uAbsAcrossA, stone.absAcross.slice(0, 4));
+    gl.uniform4fv(U.uAbsAcrossB, stone.absAcross.slice(4, 8));
+    gl.uniform3fv(U.uFluor, stone.fluor);
+    gl.uniform1f(U.uGain, stone.gain);
+    gl.uniform1f(U.uEdge, stone.edge);
+    gl.uniform1f(U.uDesat, stone.desat);
+    gl.uniform1f(U.uScatterGain, stone.scatter[0]);
+    gl.uniform3fv(U.uScatterTint, stone.scatter.slice(1, 4));
+  }
+
+  let aspect = 1, tanHalf = 0.4, yOffset = 0.04;
+  let lastResizeW = 0, lastResizeH = 0;
+  let renderScale = softwareGL ? 0.26 : 1.0;
+  let minRenderScale = softwareGL ? 0.20 : 0.55;
+  let softwareScaleCustom = false;
+
+  function resize() {
+    const w = options.fitWindow ? window.innerWidth : (canvas.clientWidth || window.innerWidth);
+    const h = options.fitWindow ? window.innerHeight : (canvas.clientHeight || window.innerHeight);
+    lastResizeW = w;
+    lastResizeH = h;
+    aspect = w / h;
+    const baseDpr = Math.min(window.devicePixelRatio || 1, w < 700 ? 1.6 : 1.75, Math.sqrt(1350000 / (w * h)));
+    if (!softwareGL) minRenderScale = clamp(0.72 / baseDpr, 0.55, 0.85);
+    renderScale = clamp(renderScale, minRenderScale, 1);
+    const dpr = baseDpr * renderScale;
+    canvas.width = Math.max(1, Math.round(w * dpr));
+    canvas.height = Math.max(1, Math.round(h * dpr));
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    ensureBloom(canvas.width, canvas.height);
+    let rTarget = Math.min(0.70, (aspect < 0.8 ? 0.78 : 0.84) * aspect);
+    if (state.pedestal) rTarget *= aspect < 0.8 ? 0.98 : 0.78;
+    tanHalf = (1 / HOME.dist) / rTarget;
+    yOffset = (aspect < 0.8 ? 0.28 : 0.05) + (state.pedestal ? (aspect < 0.8 ? 0.05 : 0.20) : 0);
+  }
+
+  function applySoftwareScale(isCustom) {
+    if (!softwareGL || isCustom === softwareScaleCustom) return;
+    softwareScaleCustom = isCustom;
+    minRenderScale = isCustom ? 0.14 : 0.20;
+    renderScale = isCustom ? 0.18 : 0.26;
+    resize();
+    dirty = true;
+  }
+
+  let adaptHoldUntil = performance.now() + 1200;
+  function holdAdaptation(ms) {
+    adaptHoldUntil = Math.max(adaptHoldUntil, performance.now() + ms);
+  }
+  function onResize() {
+    holdAdaptation(600);
+    scaleCeiling = 0;
+    resize();
+  }
+  window.addEventListener('resize', onResize);
+  resize();
+
+  let resizeObserver = null;
+  if (typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver(() => {
+      if (canvas.clientWidth !== lastResizeW || canvas.clientHeight !== lastResizeH) onResize();
+    });
+    resizeObserver.observe(canvas);
+  }
+
+  function getState() {
+    const stone = effectiveStone();
+    const cut = effectiveCut();
+    return {
+      stone: STONES[state.stone].key,
+      stoneIndex: state.stone,
+      isCustom: STONES[state.stone].key === 'custom',
+      custom: copyCustomConfig(state.custom),
+      baseStone: stone.key === 'custom' ? stone.baseKey : stone.key,
+      cut: cut.key,
+      cutIndex: CUTS.indexOf(cut),
+      shape: cut.shape,
+      materialType: stone.materialType || 'faceted-transparent',
+      baseMaterialType: stone.key === 'custom' ? stone.baseMaterialType : (stone.materialType || 'faceted-transparent'),
+      lighting: PRESETS[state.preset].key,
+      lightingIndex: state.preset,
+      tonemap: state.tonemap,
+      isWebGL2,
+      hdr: hdrOutEnabled,
+      fire: state.dispersion,
+      dispersion: state.dispersion,
+      sway: state.speed,
+      speed: state.speed,
+      inclusion: state.inclusion,
+      pedestal: state.pedestal,
+      playing: state.playing,
+      compiling: !!pendingProgram,
+      customProgramReady: (() => {
+        const key = programKeyFor(state.customStone);
+        return !!(gemPrograms[key] && gemPrograms[key].ready);
+      })(),
+      individualId: state.individual.id,
+      yaw: state.yaw,
+      pitch: state.pitch,
+      dist: state.dist,
+      renderScale
+    };
+  }
+
+  function notifyStateChange() {
+    if (typeof options.onStateChange === 'function') options.onStateChange(getState());
+  }
+
+  function resetViewState() {
+    dirty = true;
+    state.yaw = HOME.yaw;
+    state.pitch = HOME.pitch;
+    state.dist = HOME.dist;
+    state.velYaw = state.velPitch = 0;
+    motionPhase = 0;
+  }
+
+  const controls = attachControls(canvas, state, {
+    options,
+    markDirty: () => { dirty = true; },
+    resetViewState,
+    notifyStateChange
+  });
+
+  function onVisibilityChange() {
+    if (document.hidden) controls.clearInputs();
+    else holdAdaptation(1000);
+  }
+  document.addEventListener('visibilitychange', onVisibilityChange);
+
+  let frameEma = 0, adaptWindowMs = 0, goodWindows = 0, stallStreak = 0;
+  let scaleCeiling = 0, scaleCeilingUntil = 0;
+  function resetAdaptWindow() { frameEma = 0; adaptWindowMs = 0; goodWindows = 0; stallStreak = 0; }
+  function changeRenderScale(next) {
+    next = clamp(next, minRenderScale, 1);
+    if (Math.abs(next - renderScale) < 0.001) return;
+    renderScale = next;
+    resize();
+    holdAdaptation(700);
+    resetAdaptWindow();
+  }
+
+  let last = performance.now();
+  let rafId = 0;
+  let lastDrawAt = 0;
+  let dtAccum = 0;
+
+  function frame(now) {
+    if (destroyed) return;
+    rafId = requestAnimationFrame(frame);
+    pollPendingProgram();
+    pollPrecompile();
+    if (!prog) { last = now; return; }
+    const rawDt = now - last;
+    dtAccum += Math.min(rawDt / 1000, 0.05);
+    last = now;
+    if (softwareGL && pendingProgram && pendingProgram.gp) return;
+
+    const keys = controls.readKeyState();
+    if (keys.active) dirty = true;
+    if (softwareGL && !state.playing && !state.dragging && !envAnim && !dirty) return;
+    const drawInterval = softwareGL && precompileProgram ? 450 : 90;
+    if (softwareGL && now - lastDrawAt < drawInterval) return;
+    dirty = false;
+    lastDrawAt = now;
+    const dt = dtAccum;
+    dtAccum = 0;
+
+    if (now < adaptHoldUntil) {
+      resetAdaptWindow();
+    } else if (rawDt > 250) {
+      if (++stallStreak >= 3) {
+        stallStreak = 0;
+        scaleCeiling = renderScale;
+        scaleCeilingUntil = now + 90000;
+        changeRenderScale(renderScale * 0.8);
+      }
+    } else if (rawDt > 0) {
+      stallStreak = 0;
+      frameEma = frameEma ? frameEma * 0.9 + rawDt * 0.1 : rawDt;
+      adaptWindowMs += rawDt;
+      if (adaptWindowMs >= 1200) {
+        adaptWindowMs = 0;
+        if (frameEma > 36 && renderScale > minRenderScale) {
+          goodWindows = 0;
+          scaleCeiling = renderScale;
+          scaleCeilingUntil = now + 90000;
+          changeRenderScale(renderScale * clamp(Math.sqrt(30 / frameEma), 0.78, 0.90));
+        } else if (frameEma < 21 && renderScale < 1 && !softwareGL) {
+          if (++goodWindows >= 2) {
+            goodWindows = 0;
+            if (now > scaleCeilingUntil) scaleCeiling = 0;
+            const cap = scaleCeiling > 0 ? scaleCeiling * 0.94 : 1;
+            const target = Math.min(1, renderScale * 1.12, cap);
+            if (target > renderScale * 1.01) changeRenderScale(target);
+          }
+        } else {
+          goodWindows = 0;
+        }
+      }
+    }
+
+    if (keys.rotating) {
+      const fine = keys.shiftHeld ? 0.38 : 1.0;
+      state.yaw += keys.yaw * 1.55 * fine * dt;
+      state.pitch = clamp(state.pitch + keys.pitch * 1.15 * fine * dt, -0.55, 1.42);
+      state.velYaw = state.velPitch = 0;
+    }
+    if (keys.zoom !== 0) {
+      const fineZ = keys.shiftHeld ? 0.45 : 1.0;
+      state.dist = clamp(state.dist * Math.exp(keys.zoom * 0.95 * fineZ * dt), 2.9, 5.4);
+    }
+    if (state.playing && !state.dragging && !keys.rotating) {
+      motionPhase += dt * state.speed * 2.0;
+    }
+    if (!state.dragging && !keys.rotating) {
+      if (Math.abs(state.velYaw) > 0.001 || Math.abs(state.velPitch) > 0.001) {
+        state.yaw += state.velYaw * dt;
+        state.pitch = clamp(state.pitch + state.velPitch * dt, -0.55, 1.42);
+        const decay = Math.exp(-dt * 2.2);
+        state.velYaw *= decay;
+        state.velPitch *= decay;
+      } else if (state.playing && state.speed > 0.01) {
+        const targetYaw = HOME.yaw + swayYaw(motionPhase);
+        const targetPitch = clamp(HOME.pitch + swayPitch(motionPhase), 0.80, 1.42);
+        const dyaw = Math.atan2(Math.sin(targetYaw - state.yaw), Math.cos(targetYaw - state.yaw));
+        const ease = 1 - Math.exp(-dt * (0.55 + state.speed * 0.55));
+        state.yaw += dyaw * ease;
+        state.pitch += (targetPitch - state.pitch) * ease;
+      }
+    }
+    if (state.playing) envTime += dt;
+
+    if (envAnim) {
+      const t = Math.min(1, (now - envAnim.start) / 2800);
+      const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      envParams = lerpParams(envAnim.from, envAnim.to, e);
+      if (t >= 1) envAnim = null;
+    }
+
+    envMap.bakeIfNeeded(envParams, canvas.width, canvas.height);
+
+    gl.useProgram(prog);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.enableVertexAttribArray(aPos);
+    gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+    const cy = Math.cos(state.yaw), sy = Math.sin(state.yaw);
+    const cx = Math.cos(state.pitch), sx = Math.sin(state.pitch);
+    gl.uniformMatrix3fv(U.uRot, false, new Float32Array([
+      cy, sx * sy, -cx * sy,
+      0, cx, sx,
+      sy, -sx * cy, cx * cy
+    ]));
+    gl.uniform1f(U.uAspect, aspect);
+    gl.uniform1f(U.uTanHalf, tanHalf);
+    gl.uniform1f(U.uYOffset, yOffset);
+    gl.uniform1f(U.uDist, state.dist);
+    gl.uniform1f(U.uDispersion, state.dispersion);
+    gl.uniform1f(U.uInclStrength, state.inclusion);
+    gl.uniformMatrix3fv(U.uSeedRot, false, state.individual.rotMat);
+    gl.uniform3fv(U.uSeedOffset, state.individual.offset);
+    gl.uniform1f(U.uSeedDensity, state.individual.density);
+    gl.uniform1f(U.uSeedIncl, state.individual.inclScale);
+    gl.uniform1f(U.uPedestal, state.pedestal ? 1 : 0);
+    gl.uniform2f(U.uPose, state.yaw, state.pitch);
+    gl.uniform1f(U.uTime, envTime);
+    envMap.bind(U.uEnvTex);
+    uploadEnv();
+
+    if (bloomOK && hdrOutEnabled) {
+      // 1. 宝石本体をフル解像度 RGBA16F リニア HDR バッファへ描画
+      gl.bindFramebuffer(gl.FRAMEBUFFER, bloomFbo);
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+      // 2. 1/2 解像度 分離ガウシアンブルーム（抽出＋水平 → 垂直）
+      if (blurOK) {
+        gl.useProgram(blurProg);
+        gl.enableVertexAttribArray(blurAPos);
+        gl.vertexAttribPointer(blurAPos, 2, gl.FLOAT, false, 0, 0);
+        gl.viewport(0, 0, blurW, blurH);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, blurFboA);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, bloomTex);
+        gl.uniform1i(blurUTex, 0);
+        gl.uniform2f(blurUDir, 1 / blurW, 0);
+        gl.uniform1f(blurUExtract, 1.0);
+        gl.uniform1f(blurUThreshold, 1.65);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+        gl.bindFramebuffer(gl.FRAMEBUFFER, blurFboB);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, blurTexA);
+        gl.uniform1i(blurUTex, 0);
+        gl.uniform2f(blurUDir, 0, 1 / blurH);
+        gl.uniform1f(blurUExtract, 0.0);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
+
+      // 3. FXAA + ブルーム合成 + AgX (Punchy) / Khronos PBR Neutral + sRGB
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.useProgram(prog2);
+      gl.enableVertexAttribArray(aPos2);
+      gl.vertexAttribPointer(aPos2, 2, gl.FLOAT, false, 0, 0);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, bloomTex);
+      gl.uniform1i(uTexLoc, 0);
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, blurOK ? blurTexB : bloomTex);
+      gl.uniform1i(uBloomTexLoc, 2);
+      gl.uniform2f(uTexelLoc, 1 / canvas.width, 1 / canvas.height);
+      gl.uniform1f(uBloomStrengthLoc, blurOK ? 0.12 : 0.0);
+      const isNeutral = state.tonemap === 'neutral';
+      gl.uniform1f(uTonemapLoc, isNeutral ? 1.0 : 0.0);
+      gl.uniform1f(uExposureLoc, isNeutral ? 0.62 : 0.80);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.activeTexture(gl.TEXTURE0);
+    } else {
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+  }
+
+  const api = {
+    getState,
+    isProgramReady(keyOrIndex, customPartial) {
+      const idx = keyOrIndex === undefined ? state.stone : findIndex(STONES, keyOrIndex, state.stone, '石種');
+      const st = STONES[idx];
+      const target = st.key === 'custom'
+        ? buildCustomStone(normalizeCustom(customPartial || {}, state.custom))
+        : st;
+      const key = programKeyFor(target);
+      return !!(gemPrograms[key] && gemPrograms[key].ready);
+    },
+    setStone(keyOrIndex) {
+      dirty = true;
+      const i = findIndex(STONES, keyOrIndex, state.stone, '石種');
+      holdAdaptation(1500);
+      scaleCeiling = 0;
+      state.stone = i;
+      applySoftwareScale(STONES[i].key === 'custom');
+      useGemProgram(effectiveStone(), () => {
+        uploadCut(effectiveCut());
+        uploadStone();
+      });
+      return effectiveStone();
+    },
+    setCut(keyOrIndex) {
+      dirty = true;
+      state.cut = findIndex(CUTS, keyOrIndex, state.cut, 'カット');
+      if (STONES[state.stone].key === 'custom') {
+        state.custom = normalizeCustom({ shape: CUTS[state.cut].key }, state.custom);
+        state.customStone = buildCustomStone(state.custom);
+        useGemProgram(effectiveStone(), () => {
+          uploadCut(effectiveCut());
+          uploadStone();
+        });
+        return effectiveCut();
+      }
+      if (!pendingProgram && prog) uploadCut(effectiveCut());
+      return effectiveCut();
+    },
+    setCustom(partial) {
+      dirty = true;
+      holdAdaptation(1500);
+      scaleCeiling = 0;
+      state.custom = normalizeCustom(partial || {}, state.custom);
+      state.customStone = buildCustomStone(state.custom);
+      state.stone = findIndex(STONES, 'custom', state.stone, '石種');
+      state.cut = findIndex(CUTS, state.custom.shape, state.cut, 'カット');
+      applySoftwareScale(true);
+      useGemProgram(effectiveStone(), () => {
+        uploadCut(effectiveCut());
+        uploadStone();
+      });
+      return copyCustomConfig(state.custom);
+    },
+    getCustom() { return copyCustomConfig(state.custom); },
+    setLighting(keyOrIndex, lightOpts) {
+      dirty = true;
+      state.preset = findIndex(PRESETS, keyOrIndex, state.preset, '照明');
+      if ((lightOpts && lightOpts.immediate) || softwareGL) {
+        envAnim = null;
+        envParams = cloneParams(PRESETS[state.preset]);
+      } else {
+        envAnim = { from: cloneParams(envParams), to: PRESETS[state.preset], start: performance.now() };
+      }
+      return PRESETS[state.preset];
+    },
+    setTonemap(mode) {
+      dirty = true;
+      state.tonemap = mode === 'neutral' ? 'neutral' : 'agx';
+      return state.tonemap;
+    },
+    setFire(v) { dirty = true; state.dispersion = numOr(v, state.dispersion); return state.dispersion; },
+    setInclusion(v) {
+      dirty = true;
+      scaleCeiling = 0;
+      state.inclusion = numOr(v, state.inclusion);
+      return state.inclusion;
+    },
+    setSway(v) { state.speed = numOr(v, state.speed); return state.speed; },
+    setPedestal(on) {
+      dirty = true;
+      state.pedestal = !!on;
+      holdAdaptation(500);
+      resize();
+      return state.pedestal;
+    },
+    setPlaying(on) { dirty = true; state.playing = !!on; return state.playing; },
+    togglePlaying() { dirty = true; state.playing = !state.playing; return state.playing; },
+    resetView() { resetViewState(); },
+    setView(view) {
+      if (!view) return getState();
+      dirty = true;
+      if (view.yaw !== undefined) state.yaw = numOr(view.yaw, state.yaw);
+      if (view.pitch !== undefined) state.pitch = clamp(numOr(view.pitch, state.pitch), -0.55, 1.42);
+      if (view.dist !== undefined) state.dist = clamp(numOr(view.dist, state.dist), 2.9, 5.4);
+      state.velYaw = state.velPitch = 0;
+      return getState();
+    },
+    newIndividual() {
+      dirty = true;
+      state.individual = makeIndividual(state.individual.id);
+      return state.individual.id;
+    },
+    setIndividual(id) {
+      dirty = true;
+      state.individual = makeIndividualFromId(id);
+      return state.individual.id;
+    },
+    resize() { resize(); },
+    destroy() {
+      destroyed = true;
+      cancelAnimationFrame(rafId);
+      cancelPendingProgram();
+      if (resizeObserver) resizeObserver.disconnect();
+      window.removeEventListener('resize', onResize);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      controls.dispose();
+      envMap.dispose();
+      if (bloomTex) gl.deleteTexture(bloomTex);
+      if (bloomFbo) gl.deleteFramebuffer(bloomFbo);
+      if (blurTexA) gl.deleteTexture(blurTexA);
+      if (blurFboA) gl.deleteFramebuffer(blurFboA);
+      if (blurTexB) gl.deleteTexture(blurTexB);
+      if (blurFboB) gl.deleteFramebuffer(blurFboB);
+      if (blurProg) gl.deleteProgram(blurProg);
+      if (prog2) gl.deleteProgram(prog2);
+      Object.values(gemPrograms).forEach((gp) => {
+        if (gp.prog) gl.deleteProgram(gp.prog);
+        if (gp.shaders) gp.shaders.forEach((sh) => gl.deleteShader(sh));
+      });
+    }
+  };
+  api.setDispersion = api.setFire;
+  api.setSpeed = api.setSway;
+
+  applySoftwareScale(STONES[state.stone].key === 'custom');
+  const initialCompileStart = performance.now();
+  useGemProgram(effectiveStone(), () => {
+    uploadCut(effectiveCut());
+    uploadStone();
+  });
+  if (!softwareGL && performance.now() - initialCompileStart > 1500) {
+    softwareGL = true;
+    if (options.playing === undefined) state.playing = false;
+    if (STONES[state.stone].key === 'custom') {
+      softwareScaleCustom = false;
+      applySoftwareScale(true);
+    } else {
+      renderScale = 0.26;
+      minRenderScale = 0.20;
+      resize();
+    }
+  }
+  if (
+    options.precompileCustom &&
+    parallelCompile &&
+    STONES[state.stone].key !== 'custom' &&
+    (!softwareGL || window.innerWidth <= 820)
+  ) {
+    const presetConfigs = softwareGL ? [
+      { base: 'diamond', shape: 'round', effects: ['opal'], pattern: 'none' },
+      { base: 'sapphire', shape: 'round', effects: ['band'], pattern: 'silk' },
+      { base: 'pearl', shape: 'sphere', effects: ['pearl', 'star'], pattern: 'none' },
+      { base: 'obsidian', shape: 'cabochon', effects: ['flash'], pattern: 'none' }
+    ] : [null];
+    precompileQueue = presetConfigs.map((cfg) =>
+      buildCustomStone(cfg ? normalizeCustom(cfg, defaultCustomConfig()) : defaultCustomConfig())
+    );
+    precompileAt = performance.now() + 300;
+  }
+
+  rafId = requestAnimationFrame(frame);
+  return api;
+}

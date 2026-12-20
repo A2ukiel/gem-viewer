@@ -517,6 +517,13 @@
       <button type="button" data-lighting="sunset" aria-pressed="false" title="夕景 (Lで切替)">夕景</button>
     </div>
   </div>
+  <div class="group">
+    <span class="label">トーン</span>
+    <div class="seg" id="tonemapSeg">
+      <button type="button" data-tonemap="agx" aria-pressed="true" title="AgX (Punchy)：高輝度閃光と彩度の両立">AgX</button>
+      <button type="button" data-tonemap="neutral" aria-pressed="false" title="Khronos PBR Neutral：地色忠実">忠実</button>
+    </div>
+  </div>
   <div class="group slider">
     <label class="label" id="fireLabel" for="dispersion">遊色</label>
     <input id="dispersion" type="range" min="0" max="3" step="0.05" value="2.6" />
@@ -634,111 +641,27 @@
 
 <div id="fallback"><p>この環境ではWebGLが使えないため、宝石を表示できませんでした。<br>別のブラウザでお試しください。</p></div>
 
-<!-- 石種定義を含むライブラリは、古いキャッシュで追加石や新しい形状が
-     出ない事故を避けるため、石種や形状を変えるたびにここの版クエリも上げる -->
-<script src="assets/gem-renderer.js?v=20261220-fastboot"></script>
-<script>
+<!-- ES Modules 構成（src/ + shaders/）。ビルド不要で GitHub Pages 上で直接動作 -->
+<script type="module">
+import { GemRenderer } from './src/index.js?v=20261220-phase1';
+import { createGemLoading } from './src/loading.js?v=20261220-phase1';
+
 (function () {
   'use strict';
 
-  /* 汎用ローディング画面コントローラ（初回起動・石種切替・カスタム切替・
-     将来の非同期／重い処理すべてで再利用できる） */
-  var GemLoading = (function () {
-    var el = document.getElementById('gemLoader');
-    var titleEl = document.getElementById('gemLoaderTitle');
-    var detailEl = document.getElementById('gemLoaderDetail');
-    var visible = el.classList.contains('is-visible');
-    var hideToken = 0;
-    var showTimer = 0;
-    function applyText(opts) {
-      if (!opts) return;
-      if (opts.mode) el.dataset.mode = opts.mode;
-      if (opts.accent) el.style.setProperty('--loader-accent', opts.accent);
-      else if (opts.accent === null) el.style.removeProperty('--loader-accent');
-      if (opts.title !== undefined) titleEl.textContent = opts.title;
-      if (opts.detail !== undefined) detailEl.textContent = opts.detail;
-    }
-    function setVisible(on) {
-      visible = on;
-      el.classList.toggle('is-visible', on);
-      el.setAttribute('aria-hidden', String(!on));
-    }
-    function afterNextPaint(fn) {
-      requestAnimationFrame(function () {
-        requestAnimationFrame(function () { fn(); });
-      });
-    }
-    function show(opts) {
-      hideToken++;
-      if (showTimer) { clearTimeout(showTimer); showTimer = 0; }
-      applyText(opts);
-      var delay = opts && opts.delay > 0 ? opts.delay : 0;
-      if (delay > 0 && !visible) {
-        showTimer = setTimeout(function () {
-          showTimer = 0;
-          setVisible(true);
-        }, delay);
-      } else {
-        setVisible(true);
-      }
-    }
-    function update(opts) { applyText(opts); }
-    function hide(opts) {
-      var token = ++hideToken;
-      if (showTimer) { clearTimeout(showTimer); showTimer = 0; }
-      if (opts && opts.force) { setVisible(false); return; }
-      if (!visible) return;
-      if (opts && opts.afterPaint) {
-        afterNextPaint(function () {
-          if (token === hideToken) setVisible(false);
-        });
-      } else {
-        setVisible(false);
-      }
-    }
-    // 重い同期／非同期処理を「ローディング表示 → paint確定 → 実行 → 描画後非表示」で包む
-    function wrap(task, opts) {
-      var o = opts || {};
-      show(o);
-      return new Promise(function (resolve, reject) {
-        requestAnimationFrame(function () {
-          setTimeout(function () {
-            var res;
-            try {
-              res = task();
-            } catch (err) {
-              hide({ force: true });
-              reject(err);
-              return;
-            }
-            if (res && typeof res.then === 'function') {
-              res.then(function (val) {
-                if (!o.keepOpen || !o.keepOpen(val)) hide({ afterPaint: true });
-                resolve(val);
-              }, function (err) {
-                hide({ force: true });
-                reject(err);
-              });
-            } else {
-              if (!o.keepOpen || !o.keepOpen(res)) hide({ afterPaint: true });
-              resolve(res);
-            }
-          }, 0);
-        });
-      });
-    }
-    return {
-      show: show, update: update, hide: hide, wrap: wrap,
-      isVisible: function () { return visible; }
-    };
-  })();
+  /* 汎用ローディング画面コントローラ（src/loading.js から生成） */
+  var GemLoading = createGemLoading(
+    document.getElementById('gemLoader'),
+    document.getElementById('gemLoaderTitle'),
+    document.getElementById('gemLoaderDetail')
+  );
   window.GemLoading = GemLoading;
 
   /* ビューアのUI。描画処理はライブラリ（GemRenderer）に分離してあり、
      ここではDOMの表示と、操作APIの呼び出しだけを行う。
-     シェーダーのコンパイルで最初の表示を塞がないよう、初期化は
-     最初の描画の直後に回す */
-  function init() {
+     シェーダーの読み込み・コンパイルで最初の表示を塞がないよう、初期化は
+     ローディング画面の初回描画後に非同期で行う */
+  async function init() {
   var canvas = document.getElementById('gl');
   var pauseBtn = document.getElementById('pauseBtn');
   var viewer = null;
@@ -750,26 +673,24 @@
     pauseBtn.setAttribute('aria-pressed', String(!playing));
   }
   try {
-    viewer = GemRenderer.create(canvas, {
+    viewer = await GemRenderer.createAsync(canvas, {
       stone: 'opal', cut: 'round', lighting: 'spot',
       fire: 2.6, sway: 0.55, inclusion: 1.0, pedestal: true, fitWindow: true,
       asyncInit: true,
+      shaderVersion: '20261220-phase1',
       onStateChange: function (st) { syncPause(st.playing); },
       // 非同期コンパイル完了時にキャプションとローディング表示を更新する
       onProgramChange: function (info) {
         if (syncCaptionRef) syncCaptionRef();
         if (info && info.compiling) {
           var st = info.stone || (viewer && GemRenderer.stones[viewer.getState().stoneIndex]);
-          var isBoot = document.getElementById('gemLoader').dataset.mode === 'boot'
-            && GemLoading.isVisible();
+          var isBoot = GemLoading.getMode() === 'boot' && GemLoading.isVisible();
           GemLoading.show({
             mode: isBoot ? 'boot' : 'switch',
             title: isBoot
               ? '宝石ビューアを準備中'
               : (st && st.title ? st.title : '宝石') + 'を準備中',
-            detail: isBoot
-              ? '光学シェーダーを組み立てています…'
-              : '光学シェーダーを組み立てています…',
+            detail: '光学シェーダーを組み立てています…',
             accent: st && st.accent ? st.accent : null
           });
         } else {
@@ -1176,6 +1097,13 @@
     if (!btn) return;
     viewer.setLighting(btn.dataset.lighting);
     syncSeg(lightingSeg, 'lighting', btn.dataset.lighting);
+  });
+  var tonemapSeg = document.getElementById('tonemapSeg');
+  tonemapSeg.addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-tonemap]');
+    if (!btn) return;
+    var mode = viewer.setTonemap(btn.dataset.tonemap);
+    syncSeg(tonemapSeg, 'tonemap', mode);
   });
 
   function bindSlider(id, outId, prefix, apply) {

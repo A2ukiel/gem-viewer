@@ -1,0 +1,122 @@
+precision highp float;
+varying vec2 vUv;
+uniform sampler2D uTex;
+uniform sampler2D uBloomTex;
+uniform vec2 uTexel;
+uniform float uBloomStrength;
+uniform float uTonemap;   // 0.0 = AgX (Punchy), 1.0 = Khronos PBR Neutral
+uniform float uExposure;
+
+// 色相保持の負値ガマット圧縮（sRGB色域外）
+vec3 gamutCompress(vec3 col){
+  float mn = min(min(col.r, col.g), col.b);
+  if(mn < 0.0){
+    float l = max(dot(col, vec3(0.2126, 0.7152, 0.0722)), 1e-5);
+    col = mix(vec3(l), col, l / (l - mn));
+  }
+  return max(col, vec3(0.0));
+}
+
+// HDR輝度を圧縮してFXAAエッジ判定に使う（高輝度閃光周辺での暴れを防ぐ）
+float fxaaLuma(vec3 c){
+  float l = dot(max(c, vec3(0.0)), vec3(0.299, 0.587, 0.114));
+  return l / (1.0 + l);
+}
+
+vec3 fxaa(vec2 uv){
+  vec3 rgbNW = texture2D(uTex, uv + vec2(-1.0, -1.0) * uTexel).rgb;
+  vec3 rgbNE = texture2D(uTex, uv + vec2( 1.0, -1.0) * uTexel).rgb;
+  vec3 rgbSW = texture2D(uTex, uv + vec2(-1.0,  1.0) * uTexel).rgb;
+  vec3 rgbSE = texture2D(uTex, uv + vec2( 1.0,  1.0) * uTexel).rgb;
+  vec3 rgbM  = texture2D(uTex, uv).rgb;
+  float lumaNW = fxaaLuma(rgbNW);
+  float lumaNE = fxaaLuma(rgbNE);
+  float lumaSW = fxaaLuma(rgbSW);
+  float lumaSE = fxaaLuma(rgbSE);
+  float lumaM  = fxaaLuma(rgbM);
+  float lumaMin = min(lumaM, min(min(lumaNW, lumaNE), min(lumaSW, lumaSE)));
+  float lumaMax = max(lumaM, max(max(lumaNW, lumaNE), max(lumaSW, lumaSE)));
+  if(lumaMax - lumaMin < max(0.0312, lumaMax * 0.125)) return rgbM;
+  vec2 dir = vec2(-((lumaNW + lumaNE) - (lumaSW + lumaSE)),
+                    (lumaNW + lumaSW) - (lumaNE + lumaSE));
+  float dirReduce = max((lumaNW + lumaNE + lumaSW + lumaSE) * 0.03125, 0.0078125);
+  float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
+  dir = clamp(dir * rcpDirMin, vec2(-8.0), vec2(8.0)) * uTexel;
+  vec3 rgbA = 0.5 * (texture2D(uTex, uv + dir * (1.0 / 3.0 - 0.5)).rgb
+                    + texture2D(uTex, uv + dir * (2.0 / 3.0 - 0.5)).rgb);
+  vec3 rgbB = rgbA * 0.5 + 0.25 * (texture2D(uTex, uv - dir * 0.5).rgb
+                                  + texture2D(uTex, uv + dir * 0.5).rgb);
+  float lumaB = fxaaLuma(rgbB);
+  return (lumaB < lumaMin || lumaB > lumaMax) ? rgbA : rgbB;
+}
+
+// AgX (Troy Sobotka / Blender 4.0) + Punchy Look 相当補正
+vec3 agxDefaultContrastApprox(vec3 x){
+  vec3 x2 = x * x;
+  vec3 x4 = x2 * x2;
+  return + 15.5     * x4 * x2
+         - 40.14    * x4 * x
+         + 31.96    * x4
+         - 6.868    * x2 * x
+         + 0.4298   * x2
+         + 0.1191   * x
+         - 0.00232;
+}
+
+vec3 agxPunchy(vec3 col){
+  const mat3 agxMat = mat3(
+    0.842479062253094,  0.0423282422610123, 0.0423756549057051,
+    0.0784335999999992, 0.878468636469772,  0.0784336,
+    0.0792237451477643, 0.0791661274605434, 0.879142973793104
+  );
+  const mat3 agxMatInv = mat3(
+     1.19687900512017,   -0.0528968517574562, -0.0529716355144438,
+    -0.0980208811401368,  1.15190312990417,   -0.0980434501171241,
+    -0.0990297440797205, -0.0989611768448433,  1.15107367264116
+  );
+  col = agxMat * max(col, vec3(0.0));
+  col = clamp(log2(max(col, vec3(1e-6))), -12.47393, 4.026069);
+  col = (col + 12.47393) / 16.5;
+  col = agxDefaultContrastApprox(col);
+  // Punchy Look: コントラスト・彩度をしっかり引き締め、深い宝石色と暗部コントラストを両立する
+  col = max(col, vec3(0.0));
+  col = pow(col, vec3(1.42));
+  float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+  col = max(mix(vec3(luma), col, 1.32), vec3(0.0));
+  col = agxMatInv * col;
+  return pow(clamp(col, 0.0, 1.0), vec3(2.2));
+}
+
+// Khronos PBR Neutral Tone Mapper（公式13行：色忠実モード）
+vec3 pbrNeutral(vec3 color){
+  const float startCompression = 0.8 - 0.04;
+  const float desaturation = 0.15;
+  float x = min(color.r, min(color.g, color.b));
+  float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
+  color -= offset;
+  float peak = max(color.r, max(color.g, color.b));
+  if(peak < startCompression) return max(color, vec3(0.0));
+  float d = 1.0 - startCompression;
+  float newPeak = 1.0 - d * d / (peak + d - startCompression);
+  color *= newPeak / peak;
+  float g = 1.0 - 1.0 / (desaturation * (peak - newPeak) + 1.0);
+  return max(mix(color, newPeak * vec3(1.0), g), vec3(0.0));
+}
+
+vec3 linearToSrgb(vec3 c){
+  c = clamp(c, 0.0, 1.0);
+  vec3 lo = c * 12.92;
+  vec3 hi = 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055;
+  return mix(lo, hi, step(vec3(0.0031308), c));
+}
+
+void main(){
+  vec3 hdr = fxaa(vUv);
+  if(uBloomStrength > 0.001){
+    vec3 bloom = max(texture2D(uBloomTex, vUv).rgb, vec3(0.0));
+    hdr += bloom * uBloomStrength;
+  }
+  hdr = gamutCompress(hdr * uExposure);
+  vec3 mapped = uTonemap > 0.5 ? pbrNeutral(hdr) : agxPunchy(hdr);
+  gl_FragColor = vec4(linearToSrgb(mapped), 1.0);
+}
