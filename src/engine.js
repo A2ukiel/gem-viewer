@@ -45,22 +45,6 @@ function wrapAngle(a) {
   return Math.atan2(Math.sin(a), Math.cos(a));
 }
 
-function swayYaw(p) {
-  return 0.52 * (Math.sin(p * 0.45)
-    + 0.42 * (Math.sin(p * 0.83 + 0.7) - Math.sin(0.7))
-    + 0.22 * (Math.sin(p * 1.37 + 1.9) - Math.sin(1.9))) / 1.64
-    + 0.30 * Math.pow(0.5 + 0.5 * Math.sin(p * 0.11 + 0.5), 8) * Math.sin(p * 0.45)
-    // 呼吸レベルの微小揺らぎ（約±0.6°）：小さな揺れでも明滅のリズムを保つ
-    + 0.010 * (Math.sin(p * 2.15 + 0.4) - Math.sin(0.4));
-}
-
-function swayPitch(p) {
-  return 0.15 * (Math.sin(p * 0.33 + 0.9) - Math.sin(0.9))
-    + 0.07 * (Math.sin(p * 0.71 + 2.1) - Math.sin(2.1))
-    - 0.26 * Math.pow(0.5 + 0.5 * Math.sin(p * 0.16 - 1.2), 6)
-    + 0.006 * (Math.sin(p * 1.85 + 1.1) - Math.sin(1.1));
-}
-
 function shaderCodeOf(stone) {
   return stone.shaderCode !== undefined
     ? stone.shaderCode : (MATERIAL_CODE[stone.materialType] || 0);
@@ -135,7 +119,7 @@ export function createEngine(canvas, opts, shaders) {
     velPitch: 0,
     velRoll: 0,
     playing: options.playing !== undefined ? !!options.playing : (!reduceMotion && !softwareGL),
-    speed: numOr(options.speed, numOr(options.sway, 0.55)),
+    speed: numOr(options.speed, 0.55), // Y軸回転速度（rad/s）
     dispersion: numOr(options.dispersion, numOr(options.fire, 2.6)),
     inclusion: numOr(options.inclusion, 1.0),
     preset: findIndex(PRESETS, options.lighting, 0, '照明'),
@@ -156,7 +140,6 @@ export function createEngine(canvas, opts, shaders) {
     state.cut = findIndex(CUTS, state.custom.shape, state.cut, 'カット');
   }
 
-  let motionPhase = 0;
   let envParams = cloneParams(PRESETS[state.preset]);
   let envAnim = null;
   let envTime = 0;
@@ -767,8 +750,8 @@ export function createEngine(canvas, opts, shaders) {
       hdr: hdrOutEnabled,
       fire: state.dispersion,
       dispersion: state.dispersion,
-      sway: state.speed,
       speed: state.speed,
+      rotationSpeed: state.speed,
       inclusion: state.inclusion,
       pedestal: state.pedestal,
       playing: state.playing,
@@ -797,7 +780,6 @@ export function createEngine(canvas, opts, shaders) {
     state.roll = HOME.roll;
     state.dist = HOME.dist;
     state.velYaw = state.velPitch = state.velRoll = 0;
-    motionPhase = 0;
   }
 
   const controls = attachControls(canvas, state, {
@@ -831,7 +813,6 @@ export function createEngine(canvas, opts, shaders) {
   let dtAccum = 0;
   let hoverYaw = 0;
   let hoverPitch = 0;
-  let swayBlend = 0;
   let kickerYaw = state.yaw;
   let kickerPitch = state.pitch;
 
@@ -910,8 +891,9 @@ export function createEngine(canvas, opts, shaders) {
     const inertMoving = Math.abs(state.velYaw) > 0.001
       || Math.abs(state.velPitch) > 0.001
       || Math.abs(state.velRoll) > 0.001;
+    // 再生中はY軸（yaw）方向へ一定速度で回転する
     if (state.playing && !state.dragging && !keys.rotating) {
-      motionPhase += dt * state.speed * 2.0;
+      state.yaw = wrapAngle(state.yaw + dt * state.speed);
     }
     if (!state.dragging && !keys.rotating && inertMoving) {
       state.yaw = wrapAngle(state.yaw + state.velYaw * dt);
@@ -922,8 +904,6 @@ export function createEngine(canvas, opts, shaders) {
       state.velPitch *= decay;
       state.velRoll *= decay;
     }
-    const swayTarget = (state.playing && !state.dragging && !keys.rotating && !inertMoving && state.speed > 0.01) ? 1 : 0;
-    swayBlend += (swayTarget - swayBlend) * (1 - Math.exp(-dt * 3.0));
     if (state.playing) envTime += dt;
 
     // マウスホバー時の微細チルトを表示回転だけに滑らかに反映（基準角度は汚さない）
@@ -944,9 +924,8 @@ export function createEngine(canvas, opts, shaders) {
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.enableVertexAttribArray(aPos);
     gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
-    const swayAmp = swayBlend * Math.min(state.speed, 1.4) * 0.65;
-    const dispYaw = state.yaw + hoverYaw + swayYaw(motionPhase) * swayAmp;
-    const dispPitch = state.pitch + hoverPitch + swayPitch(motionPhase) * swayAmp;
+    const dispYaw = state.yaw + hoverYaw;
+    const dispPitch = state.pitch + hoverPitch;
     const dispRoll = state.roll;
     // カメラ追従キッカーライト：石の回転にわずかに遅れて寄り、
     // 固定ハイライト感を避けつつどの角度でも数か所から閃光を保証する
@@ -1272,7 +1251,7 @@ export function createEngine(canvas, opts, shaders) {
       state.inclusion = numOr(v, state.inclusion);
       return state.inclusion;
     },
-    setSway(v) { state.speed = numOr(v, state.speed); return state.speed; },
+    setRotationSpeed(v) { state.speed = numOr(v, state.speed); return state.speed; },
     setPedestal() {
       // 台座・影は削除済み（互換性のための no-op）
       return false;
@@ -1325,7 +1304,7 @@ export function createEngine(canvas, opts, shaders) {
     }
   };
   api.setDispersion = api.setFire;
-  api.setSpeed = api.setSway;
+  api.setSpeed = api.setRotationSpeed;
 
   applySoftwareScale(STONES[state.stone].key === 'custom');
   const initialCompileStart = performance.now();

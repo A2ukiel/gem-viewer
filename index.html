@@ -523,7 +523,7 @@
 </style>
 </head>
 <body data-stone="diamond">
-<div id="stage"><canvas id="gl" tabindex="0" aria-label="揺れるラウンドブリリアントのダイヤモンド。ドラッグや矢印キー・WASDで傾けられます"></canvas></div>
+<div id="stage"><canvas id="gl" tabindex="0" aria-label="ラウンドブリリアントのダイヤモンド。ドラッグや矢印キー・WASDで傾けられます"></canvas></div>
 
 <header class="caption">
   <h1 id="stoneTitle">ダイヤモンド</h1>
@@ -680,7 +680,7 @@
         <output id="dispersionOut" for="dispersion">×2.6</output>
       </div>
       <div class="group slider">
-        <label class="label" for="speed">揺れ</label>
+        <label class="label" for="speed">回転速度</label>
         <input id="speed" type="range" min="0" max="2" step="0.05" value="0.55" />
         <output id="speedOut" for="speed">0.55</output>
       </div>
@@ -694,7 +694,6 @@
       <div class="group angles" aria-label="角度（360°回転）">
         <label class="angle-slider" for="rotX"><span class="axis">X</span><input id="rotX" type="range" min="0" max="360" step="1" value="70" /><output id="rotXOut" for="rotX">70°</output></label>
         <label class="angle-slider" for="rotY"><span class="axis">Y</span><input id="rotY" type="range" min="0" max="360" step="1" value="20" /><output id="rotYOut" for="rotY">20°</output></label>
-        <label class="angle-slider" for="rotZ"><span class="axis">Z</span><input id="rotZ" type="range" min="0" max="360" step="1" value="0" /><output id="rotZOut" for="rotZ">0°</output></label>
       </div>
     </div>
   </section>
@@ -816,7 +815,7 @@ import { createGemLoading } from './src/loading.js?v=20261220-v11';
   try {
     viewer = await GemRenderer.createAsync(canvas, {
       stone: 'diamond', cut: 'round', lighting: 'spot',
-      fire: 2.6, sway: 0.55, inclusion: 1.0, pedestal: false, fitWindow: true,
+      fire: 2.6, speed: 0.55, inclusion: 1.0, pedestal: false, fitWindow: true,
       asyncInit: true,
       shaderVersion: '20261220-v11',
       onShaderProgress: function (p) {
@@ -1092,7 +1091,7 @@ import { createGemLoading } from './src/loading.js?v=20261220-v11';
       || (stone.materialType === 'play-of-color' ? 'パッチ'
       : stone.materialType === 'chatoyant' ? '繊維' : '内包物');
     canvas.setAttribute('aria-label',
-      '揺れる' + cut.name + 'の' + stone.title + '。ドラッグや矢印キー・WASDで傾けられます');
+      cut.name + 'の' + stone.title + '。ドラッグや矢印キー・WASDで傾けられます');
     if (uiMode === 'compare') syncCompareUI();
   }
   syncCaptionRef = syncCaption;
@@ -1562,7 +1561,7 @@ import { createGemLoading } from './src/loading.js?v=20261220-v11';
     viewer.setFire(v);
     if (viewer.getState().isCustom) viewer.updateCustomParams({});
   });
-  bindSlider('speed', 'speedOut', '', function (v) { viewer.setSway(v); });
+  bindSlider('speed', 'speedOut', '', function (v) { viewer.setRotationSpeed(v); });
   bindSlider('inclusion', 'inclusionOut', '×', function (v) { viewer.setInclusion(v); });
 
   pauseBtn.addEventListener('click', function () { viewer.togglePlaying(); syncPause(); });
@@ -1576,11 +1575,10 @@ import { createGemLoading } from './src/loading.js?v=20261220-v11';
     syncCaption();
   });
 
-  // X / Y / Z 軸 360° 角度スライダー（ドラッグ・キー操作とも同期）
+  // X / Y 軸 360° 角度スライダー（ドラッグ・キー操作とも同期）
   var rotInputs = {
     pitch: { input: document.getElementById('rotX'), out: document.getElementById('rotXOut'), active: false },
-    yaw: { input: document.getElementById('rotY'), out: document.getElementById('rotYOut'), active: false },
-    roll: { input: document.getElementById('rotZ'), out: document.getElementById('rotZOut'), active: false }
+    yaw: { input: document.getElementById('rotY'), out: document.getElementById('rotYOut'), active: false }
   };
   function radToDeg360(rad) {
     var d = Math.round((rad * 180) / Math.PI) % 360;
@@ -1602,10 +1600,9 @@ import { createGemLoading } from './src/loading.js?v=20261220-v11';
   }
   bindAngle('pitch');
   bindAngle('yaw');
-  bindAngle('roll');
   function syncAngleSliders(force) {
     var st = viewer.getState();
-    ['pitch', 'yaw', 'roll'].forEach(function (k) {
+    ['pitch', 'yaw'].forEach(function (k) {
       var entry = rotInputs[k];
       if (!force && entry.active) return;
       var deg = radToDeg360(st[k]);
