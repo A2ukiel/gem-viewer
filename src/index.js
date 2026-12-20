@@ -15,13 +15,13 @@ import {
   SPHERE,
   planeDataOf,
   registerCut
-} from './cuts.js';
-import { STONES, MATERIAL_TYPES, registerMaterialType, registerStone } from './stones.js';
-import { PRESETS, BACKGROUNDS } from './lighting.js';
-import { INCLUSION_RECIPES, registerInclusionRecipe } from './inclusions.js';
-import { CUSTOM_EFFECTS, CUSTOM_PATTERNS, CUSTOM_TINTS } from './custom.js';
-import { loadShaders, getCachedShaders } from './shader-loader.js';
-import { createEngine } from './engine.js';
+} from './cuts.js?v=20261220-v9';
+import { STONES, MATERIAL_TYPES, registerMaterialType, registerStone } from './stones.js?v=20261220-v9';
+import { PRESETS, BACKGROUNDS } from './lighting.js?v=20261220-v9';
+import { INCLUSION_RECIPES, registerInclusionRecipe } from './inclusions.js?v=20261220-v9';
+import { CUSTOM_EFFECTS, CUSTOM_PATTERNS, CUSTOM_TINTS } from './custom.js?v=20261220-v9';
+import { loadShaders, getCachedShaders } from './shader-loader.js?v=20261220-v9';
+import { createEngine } from './engine.js?v=20261220-v9';
 
 export function create(canvas, opts) {
   const shaders = getCachedShaders();
@@ -34,7 +34,8 @@ export function create(canvas, opts) {
 export async function createAsync(canvas, opts = {}) {
   const shaders = await loadShaders({
     baseUrl: opts.shaderBaseUrl,
-    version: opts.shaderVersion
+    version: opts.shaderVersion,
+    onProgress: opts.onShaderProgress
   });
   return createEngine(canvas, opts, shaders);
 }

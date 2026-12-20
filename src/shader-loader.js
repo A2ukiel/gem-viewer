@@ -33,6 +33,10 @@ export function loadShaders(opts = {}) {
   const query = opts.version ? `?v=${encodeURIComponent(opts.version)}` : '';
 
   const entries = Object.entries(SHADER_FILES);
+  const total = entries.length;
+  let loaded = 0;
+  const report = typeof opts.onProgress === 'function' ? opts.onProgress : null;
+  if (report) report({ loaded: 0, total, pct: 0, filename: '' });
   inflightPromise = Promise.all(
     entries.map(async ([key, filename]) => {
       const url = new URL(filename, baseUrl).href + query;
@@ -40,7 +44,10 @@ export function loadShaders(opts = {}) {
       if (!res.ok) {
         throw new Error(`シェーダーの読み込みに失敗しました: ${filename} (${res.status})`);
       }
-      return [key, await res.text()];
+      const text = await res.text();
+      loaded++;
+      if (report) report({ loaded, total, pct: Math.round((loaded / total) * 100), filename });
+      return [key, text];
     })
   ).then((pairs) => {
     const out = Object.fromEntries(pairs);

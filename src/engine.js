@@ -3,10 +3,10 @@
  * 各石種パラメータ・カット・照明・シェーダー・環境マップ・操作は
  * それぞれ独立したモジュールから受け取る。
  */
-import { CUTS, planeDataOf } from './cuts.js';
-import { STONES, MATERIAL_TYPES, MATERIAL_CODE } from './stones.js';
-import { INCLUSION_RECIPES, TRANSPARENT_UNIFIED_INDEX, TRANSPARENT_UNIFIED_RECIPE } from './inclusions.js';
-import { SPECTRAL_RGB, PRESETS, BACKGROUNDS, cloneParams, lerpParams } from './lighting.js';
+import { CUTS, planeDataOf } from './cuts.js?v=20261220-v9';
+import { STONES, MATERIAL_TYPES, MATERIAL_CODE } from './stones.js?v=20261220-v9';
+import { INCLUSION_RECIPES, TRANSPARENT_UNIFIED_INDEX, TRANSPARENT_UNIFIED_RECIPE } from './inclusions.js?v=20261220-v9';
+import { SPECTRAL_RGB, PRESETS, BACKGROUNDS, cloneParams, lerpParams } from './lighting.js?v=20261220-v9';
 import {
   CUSTOM_EFFECTS,
   CUSTOM_PATTERNS,
@@ -16,12 +16,12 @@ import {
   normalizeCustom,
   copyCustomConfig,
   buildCustomStone
-} from './custom.js';
-import { makeIndividual, makeIndividualFromId } from './individual.js';
-import { clamp, numOr, findIndex } from './utils.js';
-import { buildGemFragmentSource } from './shader-loader.js';
-import { createEnvMap } from './env-map.js';
-import { attachControls } from './controls.js';
+} from './custom.js?v=20261220-v9';
+import { makeIndividual, makeIndividualFromId } from './individual.js?v=20261220-v9';
+import { clamp, numOr, findIndex } from './utils.js?v=20261220-v9';
+import { buildGemFragmentSource } from './shader-loader.js?v=20261220-v9';
+import { createEnvMap } from './env-map.js?v=20261220-v9';
+import { attachControls } from './controls.js?v=20261220-v9';
 
 const UNIFORM_NAMES = [
   'uPlanes[0]', 'uRot', 'uAspect', 'uTanHalf', 'uYOffset', 'uDist', 'uDispersion',
@@ -194,11 +194,10 @@ export function createEngine(canvas, opts, shaders) {
   }
 
   function computeMaxBounces(stone, cut) {
-    if (softwareGL) return 6;
-    if (cut.key === 'emerald') return stone.ior >= 1.65 ? 10 : 8;
-    if (stone.ior >= 2.0) return 8;
-    if (stone.ior >= 1.65) return 7;
-    return 6;
+    if (softwareGL) return 5;
+    if (cut.key === 'emerald' || cut.key === 'asscher') return 6;
+    if (stone.ior >= 2.0) return 6;
+    return 5;
   }
 
   function isHighDispersion(stone) {

@@ -1,9 +1,9 @@
 /*
  * カスタム枠のカタログ・設定正規化・石定義ビルダー
  */
-import { STONES, MATERIAL_TYPES, MATERIAL_CODE } from './stones.js';
-import { CUTS } from './cuts.js';
-import { numOr } from './utils.js';
+import { STONES, MATERIAL_TYPES, MATERIAL_CODE } from './stones.js?v=20261220-v9';
+import { CUTS } from './cuts.js?v=20261220-v9';
+import { numOr } from './utils.js?v=20261220-v9';
 
 /* ---------- カスタム枠のカタログと設定 ---------- */
 var CUSTOM_EFFECTS = [

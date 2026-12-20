@@ -387,14 +387,22 @@
     color: #a9a28f; min-height: 1.4em;
   }
   .gem-loader-bar {
-    position: relative; width: 156px; height: 2px; border-radius: 999px;
-    overflow: hidden; background: rgba(255, 255, 255, .10);
+    position: relative; width: 200px; height: 4px; border-radius: 999px;
+    overflow: hidden; background: rgba(255, 255, 255, .12);
   }
-  .gem-loader-bar::after {
-    content: ""; position: absolute; inset: 0; width: 42%; border-radius: inherit;
-    background: linear-gradient(90deg, transparent, var(--loader-accent), transparent);
-    animation: gemLoaderSlide 1.25s cubic-bezier(.4, 0, .2, 1) infinite;
+  .gem-loader-bar-fill {
+    height: 100%; width: 0%; border-radius: inherit;
+    background: linear-gradient(90deg, color-mix(in srgb, var(--loader-accent) 70%, #fff), var(--loader-accent));
+    transition: width .12s ease-out;
   }
+  .gem-loader-meta {
+    display: flex; align-items: center; justify-content: space-between;
+    width: 200px; margin-top: -8px;
+    font-size: 11px; letter-spacing: .08em; color: #a9a28f;
+    font-variant-numeric: tabular-nums;
+  }
+  .gem-loader-retry { margin-top: 4px; }
+  .gem-loader-retry[hidden] { display: none; }
   @keyframes gemLoaderFloat {
     0%, 100% { transform: translateY(0) scale(1); }
     50% { transform: translateY(-4px) scale(1.03); }
@@ -403,14 +411,9 @@
     0%, 100% { opacity: .22; }
     45% { opacity: .88; }
   }
-  @keyframes gemLoaderSlide {
-    0% { transform: translateX(-110%); }
-    100% { transform: translateX(350%); }
-  }
   @media (prefers-reduced-motion: reduce) {
-    .gem-loader-icon, .gem-loader-facet, .gem-loader-bar::after { animation: none; }
+    .gem-loader-icon, .gem-loader-facet { animation: none; }
     .gem-loader-facet { opacity: .55; }
-    .gem-loader-bar::after { width: 100%; opacity: .65; transform: none; }
   }
 
 
@@ -536,7 +539,7 @@
   <div><span class="compare-label-badge" id="compareBadgeA">A: オパール</span></div>
   <div><span class="compare-label-badge" id="compareBadgeB">B: ルビー</span></div>
 </div>
-<div class="version">12月20日版8 ・ カット拡充＋継ぎ目改善</div>
+<div class="version">12月20日版9 ・ 読込修正＋高速化＋進捗バー</div>
 <div class="hint">ドラッグ／矢印・WASDでX・Y回転（Shift+ドラッグ／Q・EでZ回転）<br>ホイール／＋−で拡大・ダブルクリック／Rでリセット<br>Spaceで停止・[ ]で石種・1–4でカット・Lで照明</div>
 
 <div class="panel" role="group" aria-label="表示の調整">
@@ -739,16 +742,40 @@
     </svg>
     <p class="gem-loader-title" id="gemLoaderTitle">宝石ビューアを準備中</p>
     <p class="gem-loader-detail" id="gemLoaderDetail">光学シェーダーを読み込んでいます…</p>
-    <div class="gem-loader-bar" aria-hidden="true"></div>
+    <div class="gem-loader-bar" aria-hidden="true"><div class="gem-loader-bar-fill" id="gemLoaderBarFill"></div></div>
+    <div class="gem-loader-meta" aria-hidden="true"><span id="gemLoaderPct">0%</span><span id="gemLoaderTime">0.0s</span></div>
+    <button class="btn gem-loader-retry" id="gemLoaderRetry" type="button" hidden onclick="location.reload()">再読み込み</button>
   </div>
 </div>
 
 <div id="fallback"><p>この環境ではWebGLが使えないため、宝石を表示できませんでした。<br>別のブラウザでお試しください。</p></div>
 
+<script>
+// モジュール読込失敗・キャッシュ不整合時に無言で止まらないための安全ネット
+(function () {
+  function showBootError(msg) {
+    var loader = document.getElementById('gemLoader');
+    if (!loader || !loader.classList.contains('is-visible')) return;
+    var t = document.getElementById('gemLoaderTitle');
+    var d = document.getElementById('gemLoaderDetail');
+    var r = document.getElementById('gemLoaderRetry');
+    if (t) t.textContent = '読み込みに失敗しました';
+    if (d) d.textContent = (msg || 'キャッシュを更新して再読み込みしてください。');
+    if (r) r.hidden = false;
+  }
+  window.addEventListener('error', function (e) {
+    if (!window.__gemReady) showBootError(e && e.message);
+  });
+  window.addEventListener('unhandledrejection', function (e) {
+    if (!window.__gemReady) showBootError(e && e.reason ? String(e.reason) : '');
+  });
+})();
+</script>
+
 <!-- ES Modules 構成（src/ + shaders/）。ビルド不要で GitHub Pages 上で直接動作 -->
 <script type="module">
-import { GemRenderer } from './src/index.js?v=20261220-v8';
-import { createGemLoading } from './src/loading.js?v=20261220-v8';
+import { GemRenderer } from './src/index.js?v=20261220-v9';
+import { createGemLoading } from './src/loading.js?v=20261220-v9';
 
 (function () {
   'use strict';
@@ -757,7 +784,10 @@ import { createGemLoading } from './src/loading.js?v=20261220-v8';
   var GemLoading = createGemLoading(
     document.getElementById('gemLoader'),
     document.getElementById('gemLoaderTitle'),
-    document.getElementById('gemLoaderDetail')
+    document.getElementById('gemLoaderDetail'),
+    document.getElementById('gemLoaderBarFill'),
+    document.getElementById('gemLoaderPct'),
+    document.getElementById('gemLoaderTime')
   );
   window.GemLoading = GemLoading;
 
@@ -784,7 +814,17 @@ import { createGemLoading } from './src/loading.js?v=20261220-v8';
       stone: 'opal', cut: 'round', lighting: 'spot',
       fire: 2.6, sway: 0.55, inclusion: 1.0, pedestal: false, fitWindow: true,
       asyncInit: true,
-      shaderVersion: '20261220-v8',
+      shaderVersion: '20261220-v9',
+      onShaderProgress: function (p) {
+        var scaled = Math.round((p.pct || 0) * 0.30);
+        GemLoading.update({
+          mode: 'boot',
+          title: '宝石ビューアを準備中',
+          detail: 'シェーダーファイル読込中 (' + p.loaded + '/' + p.total + ')…',
+          pct: scaled,
+          autoProgress: false
+        });
+      },
       onStateChange: function (st) { syncPause(st.playing); },
       // 非同期コンパイル完了時にキャプションとローディング表示を更新する
       onProgramChange: function (info) {
@@ -797,8 +837,11 @@ import { createGemLoading } from './src/loading.js?v=20261220-v8';
             title: isBoot
               ? '宝石ビューアを準備中'
               : (st && st.title ? st.title : '宝石') + 'を準備中',
-            detail: '光学シェーダーを組み立てています…',
-            accent: st && st.accent ? st.accent : null
+            detail: '光学シェーダーを組み立て中（目安）…',
+            accent: st && st.accent ? st.accent : null,
+            pct: isBoot ? 35 : 12,
+            ceilingPct: 95,
+            autoProgress: true
           });
         } else {
           GemLoading.hide({ afterPaint: true });
@@ -816,6 +859,7 @@ import { createGemLoading } from './src/loading.js?v=20261220-v8';
     document.getElementById('fallback').style.display = 'grid';
     return;
   }
+  window.__gemReady = true;
 
   function currentStone() { return GemRenderer.stones[viewer.getState().stoneIndex]; }
   function currentCut() { return GemRenderer.cuts[viewer.getState().cutIndex]; }
@@ -1172,8 +1216,9 @@ import { createGemLoading } from './src/loading.js?v=20261220-v8';
     }, {
       mode: 'switch',
       title: (def ? def.title : '宝石') + 'を準備中',
-      detail: '初回のみ光学シェーダーをコンパイルしています…',
+      detail: '初回のみ光学シェーダーをコンパイル中（目安）…',
       accent: def ? def.accent : null,
+      pct: 12, ceilingPct: 95, autoProgress: true,
       keepOpen: function () { return mySeq !== switchSeq || viewer.getState().compiling; }
     }).catch(function (err) { console.error(err); });
   }
@@ -1195,8 +1240,9 @@ import { createGemLoading } from './src/loading.js?v=20261220-v8';
     }, {
       mode: 'switch',
       title: (def ? def.title : '比較石') + 'を準備中',
-      detail: '比較用の光学シェーダーを読み込んでいます…',
+      detail: '比較用の光学シェーダーを読み込み中（目安）…',
       accent: def ? def.accent : null,
+      pct: 12, ceilingPct: 95, autoProgress: true,
       keepOpen: function () { return mySeq !== switchSeq || viewer.getState().compiling; }
     }).catch(function (err) { console.error(err); });
   }
@@ -1381,8 +1427,9 @@ import { createGemLoading } from './src/loading.js?v=20261220-v8';
     }, {
       mode: 'switch',
       title: 'カスタム宝石を生成中',
-      detail: '選んだ要素だけの光学シェーダーを読み込んでいます…',
+      detail: '選んだ要素だけの光学シェーダーを構築中（目安）…',
       accent: baseDef ? baseDef.accent : null,
+      pct: 12, ceilingPct: 95, autoProgress: true,
       keepOpen: function () { return mySeq !== switchSeq || viewer.getState().compiling; }
     }).catch(function (err) { console.error(err); });
   }

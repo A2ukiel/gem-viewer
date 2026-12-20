@@ -371,10 +371,10 @@ vec3 spectralColor(float pathAlong, float pathAcross, int chan){
 // ので、色ムラは波長評価の吸収と自然に両立する。場の評価は緑の経路でのみ
 // 行い、積分結果を赤・青の経路が共有する（分散による経路のずれは小さく、
 // 色ごとのノイズも出ないため、性能と見た目の両方に効く）
-float gTauExt[10];
-float gTauScat[10];
-float gPathAlong[10];
-float gPathAcross[10];
+float gTauExt[6];
+float gTauScat[6];
+float gPathAlong[6];
+float gPathAcross[6];
 
 float hash13(vec3 p){
   p = fract(p * 0.3183099 + vec3(0.10, 0.17, 0.13));
@@ -534,7 +534,7 @@ vec3 traceChannel(vec3 ro, vec3 rd, vec4 entry, float ior, int chan){
   float tauExt = 0.0;     // 内包物による吸収・散乱の光学的深さ
   float tauScat = 0.0;    // うち散乱して柔らかく戻る分
   bool crackDone = false; // 割れ面の反射は1画素に最大1回だけ評価する
-  for(int b = 0; b < 10; b++){
+  for(int b = 0; b < 6; b++){
     if(float(b) >= uMaxBounces) break;
     vec4 ex = exitHit(pos, d);
     if(ex.x < 0.0) break;
@@ -564,7 +564,7 @@ vec3 traceChannel(vec3 ro, vec3 rd, vec4 entry, float ior, int chan){
         pathAcross += ex.x * (1.0 - axis) * uSeedDensity;
       }
       // 赤・青の経路が同じ積分結果を共有できるよう記録する
-      for(int r = 0; r < 10; r++){
+      for(int r = 0; r < 6; r++){
         if(r >= b){
           gTauExt[r] = tauExt; gTauScat[r] = tauScat;
           gPathAlong[r] = pathAlong; gPathAcross[r] = pathAcross;
@@ -1360,7 +1360,7 @@ void main(){
     float nB = uIor + 0.409 * spread;
     // 各経路が担当波長帯のRGBを返すので、3本分を足し合わせる。
     // 内包物の積分は緑の経路で行うため、緑を先に追跡する
-    for(int gi = 0; gi < 10; gi++){
+    for(int gi = 0; gi < 6; gi++){
       gTauExt[gi] = 0.0; gTauScat[gi] = 0.0;
       gPathAlong[gi] = 0.0; gPathAcross[gi] = 0.0;
     }
