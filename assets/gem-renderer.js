@@ -25,6 +25,11 @@
  *     viewer.setStone('jade');      // 翡翠（半透明の緑）
  *     viewer.setStone('obsidian');  // 黒曜石（ガラス光沢）
  *     viewer.setStone('pearl');     // 真珠（球体・虹色干渉。爪台座なし）
+ *     viewer.setStone('custom');    // カスタム（下記の組み合わせで描く）
+ *     viewer.setCustom({ base: 'diamond', shape: 'round',
+ *                        effects: ['opal'], pattern: 'none' });
+ *     viewer.setCustom({ base: 'sapphire', shape: 'round',
+ *                        effects: ['band'], pattern: 'silk' });
  *     viewer.setCut('princess');    // カット（'cabochon' で研磨ドーム）
  *     viewer.setLighting('daylight'); // 照明（数秒かけて遷移）
  *     viewer.setFire(2.6);          // ファイア（分散の倍率）
@@ -61,6 +66,20 @@
  *   shadePolished に集約し、石種ごとの違いは
  *   shaderCode で選ぶ地色・模様・光学効果の分岐だけに閉じている。
  *   透明石に 'cabochon' カットを指定すると、研磨ドームを通る屈折で描く。
+ *   カスタム（setStone('custom') / setCustom({...})）は既存23種とは別の枠で、
+ *   ベース石（屈折率・分散・吸収曲線・地色の土台）、形状（ラウンド／
+ *   エメラルド／プリンセス／カボション／球体）、光学効果（遊色パッチ・
+ *   光の帯・シラー・閃光・スター・真珠干渉。複数同時可）、模様・内包物
+ *   （雲・シルク・チューブ・マトリックス・縞・パイライト粒等）、色味
+ *   プリセットと色相、屈折率・分散を組み合わせる。透明ベースでは
+ *   ファセット形状でも効果を層として重ね、不透明ベースでも形状を
+ *   自由に選べる。ファイアは効果の強さ、内包物は模様の量として効く。
+ *   カスタムは実機GPUでは全分岐を含む単一プログラムで描くため、
+ *   組み合わせの切り替えで再コンパイルは起きない。ソフトウェア
+ *   描画では組み合わせごとに絞ったプログラムを使い、既定と
+ *   プリセット分を初期表示後に非同期で事前コンパイルする。
+ *   非同期コンパイルが使えない環境でも、選択時にUIを描いてから
+ *   コンパイルするので操作への応答は止まらない。
  *   ファイア（setFire）は遊色／シラー／閃光／星／光の帯／干渉など
  *   方向性効果の強さ、内包物（setInclusion）はパッチ・繊維・模様の
  *   量として効く（石種定義の fireLabel / inclLabel がUI表示名）。
@@ -315,8 +334,16 @@
     'uniform float uCausticStrength;',    // 集光模様の強さ
     'uniform vec2 uPose;',                // 石の向き（ヨー・ピッチ）。影と集光のずれ用
     'uniform float uTime;',               // 集光のゆらぎ用（止まっている間は進まない)
-    'uniform float uMaterial;',           // 材質コード（石種定義の shaderCode。0=透明、1以降=不透明・半透明系）
-    'uniform float uShape;',              // 形状 0=ファセット平面群 1=カボション（楕円ドーム） 2=球体（真珠）
+    'uniform float uMaterial;',           // 材質コード（石種定義の shaderCode。0=透明、1以降=不透明・半透明系、20=カスタム）
+    'uniform float uShape;',              // 形状 0=ファセット平面群 1=カボション（楕円ドーム） 2=球体
+    'uniform float uCustom;',             // カスタム枠かどうか（0=既存石、1=カスタム）
+    'uniform float uCustomBaseMaterial;', // カスタムのベース石の材質コード（地の描き方）
+    'uniform vec4 uCustomEffectsA;',      // 光学効果のON/OFF（遊色, 光の帯, シラー, 閃光）
+    'uniform vec2 uCustomEffectsB;',      // 光学効果のON/OFF（スター, 真珠干渉）
+    'uniform float uCustomPattern;',      // 模様コード（0=なし,1=雲,2=シルク,3=チューブ,4=マトリックス,5=縞,6=パイライト,7=ピンポイント）
+    'uniform vec3 uCustomTint;',          // 色味プリセットの色（不透明ベースの地へ掛ける）
+    'uniform float uCustomTintAmt;',      // 色味プリセットの強さ（透明ベースは吸収曲線側で効く）
+    'uniform float uCustomHue;',          // 色相の回転量（ラジアン）
     '',
     'vec3 rotX(vec3 v, float a){ float c=cos(a), s=sin(a);',
     '  return vec3(v.x, c*v.y - s*v.z, s*v.y + c*v.z); }',
@@ -349,6 +376,31 @@
     '// この強さに光源の分光分布と石の吸収曲線を掛けて波長ごとに評価する。',
     '// 照明プリセットの切替は、ここのパラメータ群をJS側で補間して滑らかに遷移させる。',
     '// 光源配置全体も時間でわずかに揺らし、石が止まっていても閃光が明滅する',
+    '#ifdef SW_SIMPLE_ENV',
+    // ソフトウェア描画カスタム用の簡略環境光：カードを主だったものだけに
+    // 絞り、コンパイルと描画を軽くする（明暗の対比と閃光は残す）
+    'vec3 envRaw(vec3 dWorld){',
+    '  vec3 headDir = normalize(vec3(0.0605 + uHeadSway.x, 0.2016 + uHeadSway.y, 0.9776));',
+    '  float head = 1.0 - 0.72 * uShadow',
+    '             * (1.0 - smoothstep(0.900, 0.955, dot(dWorld, headDir)));',
+    '  vec3 d = rotY(dWorld, uEnvSway.x);',
+    '  d = rotX(d, uEnvRotX + uEnvSway.y);',
+    '  vec3 c = uBase * (0.8 + 0.7 * max(d.y, 0.0));',
+    '  c += card(d, vec3(0.0000, 0.9567, 0.2912), vec3(1.0, 0.0, 0.0), vec3(0.0, 0.2912, -0.9567),',
+    '            vec2(1.15, 0.62), 0.35, vec3(0.96, 0.98, 1.00), 1.25);',
+    '  c += card(d, vec3(-0.4470, 0.7748, 0.4470), vec3(0.8918, 0.4252, 0.1547), vec3(-0.0702, 0.4678, -0.8810),',
+    '            vec2(0.32, 0.20), 0.06, vec3(1.00, 0.99, 0.96), 1.80);',
+    '  c += card(d, vec3(-0.8220, 0.3583, 0.4426), vec3(0.3690, 0.9271, -0.0652), vec3(-0.4337, 0.1098, -0.8943),',
+    '            vec2(1.25, 0.13), 0.05, vec3(0.94, 0.97, 1.02), 3.20 * uStrip);',
+    '  c += card(d, vec3(0.8220, 0.3583, 0.4426), vec3(-0.3690, 0.9271, -0.0652), vec3(-0.4337, -0.1098, 0.8943),',
+    '            vec2(1.25, 0.13), 0.05, vec3(1.02, 0.98, 0.92), 2.90 * uStrip);',
+    '  c += card(d, vec3(0.0000, 0.7170, -0.6971), vec3(1.0, 0.0, 0.0), vec3(0.0, -0.6971, -0.7170),',
+    '            vec2(1.10, 0.16), 0.06, vec3(0.97, 0.98, 1.00), 2.60 * uStrip);',
+    '  c += sparkle(d, normalize(vec3(-0.35, 0.85, 0.40)), vec3(1.0), 18.0);',
+    '  c += sparkle(d, normalize(vec3(0.45, 0.75, -0.50)), vec3(1.0), 15.0);',
+    '  return c * head * uIntScale;',
+    '}',
+    '#else',
     'vec3 envRaw(vec3 dWorld){',
     '  // 観察者の頭の影：視点の正面やや上を暗くし、明るいファセットと並ぶ',
     '  // 暗いファセット（矢印模様のような対比）を作る。頭もわずかに揺れる',
@@ -415,6 +467,7 @@
     '  c += sparkle(d, vec3(0.4519, 0.1807, 0.8736), vec3(1.00, 0.98, 0.94), 10.0);',
     '  return c * head * uIntScale;',
     '}',
+    '#endif',
     '',
     '// 軽量版の環境光：金具の反射と割れ面の反射用。envRawを何か所にも',
     '// 展開するとシェーダーが肥大化してコンパイルと描画が重くなるため、',
@@ -444,6 +497,9 @@
     '',
     '// 凸多面体への入射：平面群との交差で入口ファセットを求める。戻り値 x=距離, yzw=法線',
     'float gEdge = 0.0;',
+    '#ifdef SW_POLISHED_ENTRY',
+    'vec4 entryHit(vec3 ro, vec3 rd){ return vec4(-1.0); }',
+    '#else',
     'vec4 entryHit(vec3 ro, vec3 rd){',
     '  float tEnter = -1e9; float tSecond = -1e9; float tExit = 1e9; vec3 nEnter = vec3(0.0, 1.0, 0.0);',
     '  for(int i = 0; i < 57; i++){',
@@ -476,9 +532,13 @@
     '  if(tBest > 1e8) return vec4(-1.0);',
     '  return vec4(tBest, nBest);',
     '}',
+    '#endif',
     '',
     '// 波長ごとのRGB応答（CIE等色関数をsRGBへ変換し、等エネルギー光で白になるよう',
     '// 行ごとに正規化したもの）。425/465/505/545nmがA、585/625/660/695nmがB',
+    '#ifdef SW_OPAQUE_ONLY',
+    'vec3 spectralColor(float pathAlong, float pathAcross, int chan){ return vec3(0.0); }',
+    '#else',
     'const vec4 KR_A = vec4(0.0386, -0.0205, -0.1919, -0.0966);',
     'const vec4 KR_B = vec4(0.5839, 0.5471, 0.1250, 0.0144);',
     'const vec4 KG_A = vec4(-0.0468, -0.0128, 0.3096, 0.6012);',
@@ -511,6 +571,7 @@
     '              dot(tA, KG_A) + dot(tB, KG_B),',
     '              dot(tA, KB_A) + dot(tB, KB_B));',
     '}',
+    '#endif',
     '',
     '// ---------- インクルージョンと色ムラ（石内部の3D場） ----------',
     '// 表面テクスチャではなく、光線が石の中を進む区間を6点でサンプルし、',
@@ -574,10 +635,14 @@
     '// 個体差は場そのものを回してずらすことで出す。石種ごとの配合はそのままに、',
     '// 内包物の配置と向き、色ムラのパターンが個体ごとに変わる。行列1回分だけなので',
     '// 計算コストはほぼ増えない',
+    '#ifdef SW_OPAQUE_ONLY',
+    'vec3 inclField(vec3 pStone){ return vec3(0.0, 0.0, 1.0); }',
+    '#else',
     'vec3 inclField(vec3 pStone){',
     '  vec3 p = uSeedRot * pStone + uSeedOffset;',
     '__INCL_BODY__',
     '}',
+    '#endif',
     '',
     '// ---------- 割れ面（フェザー）の鏡面反射 ----------',
     '// 割れは薄い空気の層なので、石の中から当たると角度によって全反射し、',
@@ -610,9 +675,13 @@
     '  }',
     '}',
     '// 石種ごとの割れ面。レシピごとにコンパイル時に差し替える',
+    '#ifdef SW_OPAQUE_ONLY',
+    'void crackPlanes(vec3 aSeed, vec3 bSeed){}',
+    '#else',
     'void crackPlanes(vec3 aSeed, vec3 bSeed){',
     '__CRACK_BODY__',
     '}',
+    '#endif',
     '// 屈折率の高い側から空気層へ当たる場合のフレネル反射率（全反射を含む厳密式）。',
     '// 通常のSchlick近似では臨界角を超えても反射率が上がらず、鏡面にならない',
     'float fresnelDense(float cosI, float n){',
@@ -625,6 +694,9 @@
     '',
     '// 1色分の光線追跡：表面反射＋屈折入射＋内部全反射の繰り返し＋出口屈折。',
     '// 戻り値はRGBで、表面反射は光源の色味そのまま、内部を通った光は波長評価で色が付く',
+    '#ifdef SW_POLISHED_ONLY',
+    'vec3 traceChannel(vec3 ro, vec3 rd, vec4 entry, float ior, int chan){ return vec3(0.0); }',
+    '#else',
     'vec3 traceChannel(vec3 ro, vec3 rd, vec4 entry, float ior, int chan){',
     '  vec3 n = entry.yzw;',
     '  vec3 p = ro + rd * entry.x;',
@@ -745,6 +817,7 @@
     '  }',
     '  return total;',
     '}',
+    '#endif',
     '',
     'vec3 background(vec2 uv, vec3 rd){',
     '  vec3 c = mix(uBgBottom, uBgTop, smoothstep(-1.0, 1.0, uv.y));',
@@ -879,6 +952,15 @@
     '// オパールの遊色とキャッツアイの帯は、表面に色を貼るのではなく、',
     '// 視線と光源方向（照明プリセットのカード位置・揺れ・傾きを含む）から',
     '// 毎画素計算するので、石の揺れや照明の切替で色と帯が実際に移る',
+    '#ifdef SW_FACETED_ENTRY',
+    'const vec3 CAB_C = vec3(0.0, -0.10, 0.0);',
+    'const vec3 CAB_R = vec3(0.80, 0.68, 1.02);',
+    'const float CAB_BASE = -0.34;',
+    'const float SPHERE_R = 0.88;',
+    'vec4 cabEntry(vec3 ro, vec3 rd, out float chord){ chord = 0.0; return vec4(-1.0); }',
+    'float cabExit(vec3 ro, vec3 rd, out vec3 n){ n = vec3(0.0, 1.0, 0.0); return -1.0; }',
+    'vec4 sphereEntry(vec3 ro, vec3 rd, out float chord){ chord = 0.0; return vec4(-1.0); }',
+    '#else',
     'const vec3 CAB_C = vec3(0.0, -0.10, 0.0);',
     'const vec3 CAB_R = vec3(0.80, 0.68, 1.02);',
     'const float CAB_BASE = -0.34;',
@@ -950,6 +1032,7 @@
     '  vec3 p = ro + rd * t;',
     '  return vec4(t, p / SPHERE_R);',
     '}',
+    '#endif',
     '// 照明環境の座標で定義した光源方向を世界座標へ戻す（envRaw の逆変換）。',
     '// 照明プリセットの傾きと光源の揺れが、遊色と帯の位置にも効く',
     'vec3 envToWorld(vec3 d){',
@@ -1063,12 +1146,22 @@
     '}',
     '// 透明カボションの1色分の屈折。ドームを通る経路長で波長評価し、',
     '// 内包物場も経路に沿って積分する（ファセット石と同じ石種パラメータを使う）',
+    '#if defined(SW_TRACE_ONLY) || defined(SW_OPAQUE_ONLY)',
+    'vec3 cabChannel(vec3 ro, vec3 rd, vec4 entry, float ior, int chan){ return vec3(0.0); }',
+    '#else',
     'vec3 cabChannel(vec3 ro, vec3 rd, vec4 entry, float ior, int chan){',
     '  vec3 n = normalize(entry.yzw);',
     '  vec3 p = ro + rd * entry.x;',
     '  vec3 d = refract(rd, n, 1.0 / ior);',
     '  vec3 n2;',
-    '  float t = cabExit(p + d * 0.001, d, n2);',
+    '  float t;',
+    '  if(uShape > 1.5){', // 球体（カスタムの透明ベース等）：弦を進んで反対側から出る
+    '    t = -2.0 * dot(p, d);',
+    '    if(t < 0.001) return vec3(0.0);',
+    '    n2 = normalize(p + d * t);',
+    '  } else {',
+    '    t = cabExit(p + d * 0.001, d, n2);',
+    '  }',
     '  if(t < 0.0) return vec3(0.0);',
     '  float axis = abs(d.y);',
     '  axis *= axis;',
@@ -1100,6 +1193,7 @@
     '  return wgt * (e * spec * att',
     '       + uScatterGain * scatAmt * (0.20 + 0.45 * min(e, 1.6)) * specShort * uScatterTint);',
     '}',
+    '#endif',
     '// 模様のある不透明石の共通部品：歪ませたリッジノイズによる脈・マトリックスと、',
     '// 干渉色のパステルパレット。個体シードで場が回るため模様の出方は個体ごとに違う',
     'float veinLine(vec3 q, float scale, float warp){',
@@ -1108,6 +1202,9 @@
     '  return pow(ridged(w * scale), 9.0); }',
     'vec3 pastel(float t){',
     '  return 0.5 + 0.5 * cos(6.28318 * (t + vec3(0.00, 0.33, 0.67))); }',
+    '#ifdef SW_TRACE_ONLY',
+    'vec3 shadePolished(vec3 ro, vec3 rd, vec3 rdW, vec4 entry, float chord, mat3 invRot){ return vec3(0.0); }',
+    '#else',
     'vec3 shadePolished(vec3 ro, vec3 rd, vec3 rdW, vec4 entry, float chord, mat3 invRot){',
     '  vec3 p = ro + rd * entry.x;',
     '  vec3 n = normalize(entry.yzw);',
@@ -1118,8 +1215,8 @@
     '  vec3 refl = envRaw(reflect(rdW, nW)) * uTint;',
     '  float fireF = clamp(uDispersion / 2.6, 0.0, 1.6);',
     '  float inclF = clamp(uInclStrength, 0.0, 2.0);',
-    '  if(uMaterial < 0.5){',
-    '    // 透明石のカボション：分散つき屈折＋表面反射',
+    '  if((uCustom > 0.5 ? uCustomBaseMaterial : uMaterial) < 0.5){',
+    '    // 透明石のカボション／球体：分散つき屈折＋表面反射',
     '    float spread = uDispersionBase * uDispersion;',
     '    vec3 col = cabChannel(ro, rd, entry, uIor, 1)',
     '             + cabChannel(ro, rd, entry, uIor - 0.227 * spread, 0)',
@@ -1137,7 +1234,7 @@
     '  float lumIrr = dot(envCheap(nW), vec3(0.3333));',
     '  vec3 tintMix = mix(vec3(1.0), uTint, 0.55);',
     '  float bodyLight = (0.20 + 0.32 * diff + 0.13 * lumIrr) * uIntScale;',
-    '  bool isBase = uShape < 1.5 && n.y < -0.85; // 球体に底面は無い',
+    '  bool isBase = uShape > 0.5 && uShape < 1.5 && n.y < -0.85; // 底面はカボションだけ（球体・ファセットには無い）',
     '  vec3 q = uSeedRot * p + uSeedOffset;',
     '  // 方向性効果の共通入力：視線と主光源の二等分方向（石座標と個体の場の座標）。',
     '  // シラー・閃光・星・光の帯はすべてこの方向で位置と強さが決まるので、',
@@ -1150,8 +1247,14 @@
     '  float depthF = clamp(chord / 1.35, 0.0, 1.0);',
     '  float glossScale = 1.0;',
     '  float reflScale = 1.15;',
-    '  vec3 col;',
-    '  if(uMaterial < 1.5){',
+    '  vec3 col = vec3(0.0);',
+    '  float mat = uCustom > 0.5 ? uCustomBaseMaterial : uMaterial;',
+    // カスタムではベース石の分岐だけをコンパイルする（SHADE_<材質コード>）。
+    // 既存石では全分岐を入れる。else-if 連鎖のままにしてあるのは
+    // プリプロセッサで不要な分岐を落とせるようにするため
+    '  if(false){}',
+    '#if defined(SHADE_1)',
+    '  else if(mat < 1.5){',
     '    // オパール：青灰色寄りの乳白色の地（ポッチの灰青い領域を含む）に',
     '    // 遊色パッチ。パッチは表面の少し下にあるものとして視線方向へ',
     '    // ずらして評価し、傾けたときに表面に対して奥行きを持ってずれる',
@@ -1198,7 +1301,10 @@
     '    // 縁の透け感：青灰色の乳白色の光が回り込む',
     '    float rim = 1.0 - ndv;',
     '    col += vec3(0.05, 0.06, 0.075) * rim * rim * bodyLight;',
-    '  } else if(uMaterial < 2.5){',
+    '  }',
+    '#endif',
+    '#if defined(SHADE_2)',
+    '  else if(mat < 2.5){',
     '    // クリソベリル・キャッツアイ：蜂蜜色〜黄緑の地に、繊維（短軸方向に',
     '    // 平行な針状内包物）に直交する一本の光の帯。帯の位置は主光源と視線の',
     '    // 二等分方向で決まるので、石の揺れでも光の移動でも帯が横へ移る',
@@ -1229,7 +1335,10 @@
     '         * (bandCore * 1.35 + bandHalo * 0.30) * bandScale;',
     '    float rim = 1.0 - ndv;',
     '    col += honey * rim * rim * 0.30 * bodyLight;',
-    '  } else if(uMaterial < 3.5){',
+    '  }',
+    '#endif',
+    '#if defined(SHADE_3)',
+    '  else if(mat < 3.5){',
     '    // ムーンストーン：乳白色の地の内部から青白いシラーが浮かぶ。',
     '    // シラーの中心は二等分方向で移り、縁では消えて地の曇りだけが残る',
     '    float mottle = fbm(q * 1.6 + 3.3);',
@@ -1246,7 +1355,10 @@
     '    col += schCol * schiller * 0.46 * effect * uIntScale * tintMix;',
     '    col += vec3(0.05, 0.08, 0.14) * pow(1.0 - ndv, 2.0) * bodyLight;',
     '    glossScale = 0.65;',
-    '  } else if(uMaterial < 4.5){',
+    '  }',
+    '#endif',
+    '#if defined(SHADE_4)',
+    '  else if(mat < 4.5){',
     '    // ラブラドライト：暗い灰青の地に、結晶のドメインごとに向きの違う',
     '    // 青・緑・金の閃光が面で現れては消える（ラブラドレッセンス）',
     '    float mottle = fbm(q * 1.9 + 6.1);',
@@ -1273,7 +1385,10 @@
     '    col = mix(col, flashCol * (0.38 + 0.55 * flash) * uIntScale * tintMix,',
     '              flashAlpha);',
     '    col += flashCol * flashAlpha * 0.10 * uIntScale;',
-    '  } else if(uMaterial < 5.5){',
+    '  }',
+    '#endif',
+    '#if defined(SHADE_5)',
+    '  else if(mat < 5.5){',
     '    // スターサファイア：深い青の地に、シルクの反射で6条の光の帯が交差する。',
     '    // 星の中心は光源と視線で移り、帯は中心から放射状に伸びて先で消える',
     '    float zone = fbm(q * 1.5 + 4.4);',
@@ -1296,7 +1411,10 @@
     '    col += vec3(0.55, 0.65, 0.95) * sheen * 0.06 * starScale;',
     '    col += vec3(0.88, 0.92, 1.00) * tintMix',
     '         * (star * 0.72 + centerGlow * 0.55) * starScale;',
-    '  } else if(uMaterial < 6.5){',
+    '  }',
+    '#endif',
+    '#if defined(SHADE_6)',
+    '  else if(mat < 6.5){',
     '    // タイガーアイ：金褐色の縞の上を、繊維に直交する光の帯が横へ移る。',
     '    // 縞は個体の場でうねり、帯の中心も縞に合わせてわずかに波打つ',
     '    float warp = (fbm(q * 1.8 + 2.2) - 0.5) * 5.0;',
@@ -1319,7 +1437,10 @@
     '    if(isBase) bandScale *= 0.10;',
     '    col += vec3(1.00, 0.88, 0.62) * tintMix',
     '         * (bandCore * 0.68 + bandHalo * 0.18) * bandScale;',
-    '  } else if(uMaterial < 7.5){',
+    '  }',
+    '#endif',
+    '#if defined(SHADE_7)',
+    '  else if(mat < 7.5){',
     '    // ターコイズ：青緑の地に茶色のマトリックス（母岩の脈）が走る。',
     '    // 光沢は控えめなワックス光沢で、方向性効果は持たない',
     '    float mottle = fbm(q * 2.0 + 5.5);',
@@ -1335,7 +1456,10 @@
     '    col = body * bodyLight * 1.30 * tintMix;',
     '    glossScale = 0.40 * effect;',
     '    reflScale = 0.70;',
-    '  } else if(uMaterial < 8.5){',
+    '  }',
+    '#endif',
+    '#if defined(SHADE_8)',
+    '  else if(mat < 8.5){',
     '    // ラピスラズリ：深い青の地に白い方解石の斑と金色のパイライト粒。',
     '    // パイライトは金属粒として、光の向きで粒ごとに明るさが変わる',
     '    float mottle = fbm(q * 1.8 + 1.1);',
@@ -1351,7 +1475,10 @@
     '    col = mix(col, vec3(0.85, 0.62, 0.18) * pyGlint * uIntScale * tintMix,',
     '              clamp(pyrite * 1.3, 0.0, 1.0) * patMix * (0.35 + 0.65 * effect));',
     '    glossScale = 0.55;',
-    '  } else if(uMaterial < 9.5){',
+    '  }',
+    '#endif',
+    '#if defined(SHADE_9)',
+    '  else if(mat < 9.5){',
     '    // マラカイト：緑の濃淡が同心円状・波状の縞になる。縞の中心は',
     '    // 個体の場でずれるので、個体ごとに模様の出方が変わる',
     '    vec2 bc = vec2(0.30, -0.38);',
@@ -1367,7 +1494,10 @@
     '    body *= 0.92 + 0.16 * fbm(q * 4.2 + 8.8);',
     '    col = body * bodyLight * 1.35 * tintMix;',
     '    glossScale = 0.70 * (0.4 + 0.6 * effect);',
-    '  } else if(uMaterial < 10.5){',
+    '  }',
+    '#endif',
+    '#if defined(SHADE_10)',
+    '  else if(mat < 10.5){',
     '    // 翡翠（ジェダイト）：緑の濃淡と白い雲状の斑、半透明の奥行き。',
     '    // 厚い中心ほど光が透けて明るく、縁では緑の光が回り込む',
     '    float mottle = fbm(q * 1.45 + 7.2);',
@@ -1383,7 +1513,10 @@
     '    col += vec3(0.05, 0.28, 0.14) * glow * 0.30 * bodyLight;',
     '    col += vec3(0.04, 0.20, 0.10) * pow(1.0 - ndv, 2.0) * effect * bodyLight;',
     '    glossScale = 0.75;',
-    '  } else if(uMaterial < 11.5){',
+    '  }',
+    '#endif',
+    '#if defined(SHADE_11)',
+    '  else if(mat < 11.5){',
     '    // 黒曜石：黒いガラス。地はほぼ黒で、環境の照り返しと鋭いハイライト、',
     '    // ごく弱い流紋状の縞だけが見える',
     '    float flow = 0.5 + 0.5 * sin(q.x * 2.6 + q.z * 7.5',
@@ -1395,7 +1528,10 @@
     '    col += vec3(0.55, 0.58, 0.65) * sheen * 0.10 * effect * uIntScale;',
     '    glossScale = 1.70 * (0.35 + 0.65 * effect);',
     '    reflScale = 2.30 * (0.35 + 0.65 * effect);',
-    '  } else {',
+    '  }',
+    '#endif',
+    '#if defined(SHADE_12)',
+    '  else if(mat >= 11.5){',
     '    // 真珠：球体のクリーム色の地に、真珠層の干渉による柔らかい虹色',
     '    // （オリエント）。干渉色は視線角度と場所で移り、光沢は鋭くなく',
     '    // 面で柔らかく光る。下半球も同じ照明で回り込み、底面の暗転は無い',
@@ -1414,6 +1550,8 @@
     '    glossScale = 0.45;',
     '    reflScale = 0.70;',
     '  }',
+    '#endif',
+    '  else { col = vec3(0.0); }',
     '  if(isBase) col *= 0.55;',
     '  col *= mix(0.78, 1.0, smoothstep(0.0, 0.45, ndv));',
     '  // 研磨面の光沢：フレネル反射と主光源の小さな閃き',
@@ -1421,7 +1559,10 @@
     '              * 0.35 * uSparkle * uIntScale * glossScale;',
     '  return col * (1.0 - F * 0.55) + refl * (F * reflScale) + glint * uTint;',
     '}',
+    '#endif',
     '',
+
+    '__CUSTOM_LAYERS__',
     'void main(){',
     '  vec2 uv = vUv;',
     '  uv.x *= uAspect;',
@@ -1494,8 +1635,15 @@
     '  if(gMetalT < tGem && gMetalT < tGround){',
     '    col = shadeMetal(rdW, gMetalN, gMetalKind);',
     '  } else if(entry.x >= 0.0){',
-    '    if(uShape > 0.5){',
+    '    if(uCustom > 0.5 && uCustomBaseMaterial > 0.5){',
+    '      // カスタム・不透明ベース：形状によらずベースの地色で描き、層を重ねる',
+    '      float chord = uShape > 0.5 ? cabChord : 1.10;',
+    '      col = shadePolished(ro, rd, rdW, entry, chord, invRot);',
+    '      if(uShape < 0.5) col *= 1.0 - uEdge * gEdge;',
+    '      col = applyCustomLayers(col, ro, rd, rdW, entry, chord, invRot);',
+    '    } else if(uShape > 0.5){',
     '      col = shadePolished(ro, rd, rdW, entry, cabChord, invRot);',
+    '      col = applyCustomLayers(col, ro, rd, rdW, entry, cabChord, invRot);',
     '    } else {',
     '    // 赤・緑・青で屈折率を変える＝分散（ファイア）。石種本来の分散に、',
     '    // 表示用の倍率を掛ける。赤と青への振り分けは従来の見え方に合わせた比率。',
@@ -1513,10 +1661,11 @@
     '        + traceChannel(ro, rd, entry, nR, 0)',
     '        + traceChannel(ro, rd, entry, nB, 2);',
     '    col *= 1.0 - uEdge * gEdge; // 稜線をわずかに締めて面の区切りを見せる',
+    '    col = applyCustomLayers(col, ro, rd, rdW, entry, 1.10, invRot);',
     '    }',
     '    col *= uGain; // 吸収で沈む分を持ち上げ、黒潰れを避ける',
-    '    col += background(vUv * vec2(uAspect, 1.0), rdW)',
-    '         * (uMaterial > 0.5 ? 0.02 : 0.06);',
+    '    float bgAmt = (uCustom > 0.5 ? uCustomBaseMaterial : uMaterial) > 0.5 ? 0.02 : 0.06;',
+    '    col += background(vUv * vec2(uAspect, 1.0), rdW) * bgAmt;',
     '  } else if(tGround < 1e8){',
     '    col = shadeGround(roW, rdW, tGround, vUv * vec2(uAspect, 1.0));',
     '  } else {',
@@ -1532,6 +1681,213 @@
     '  col = pow(col, vec3(0.80));',
     '  gl_FragColor = vec4(col, 1.0);',
     '}'
+  ].join('\n');
+
+  /* カスタム枠の層（模様・光学効果）の本体。既存石のプログラムには
+     空のスタブを入れ、カスタムを選んだときだけ本物をコンパイルする
+     （遊色のボロノイ評価などを全石種のシェーダーに含めると、初期表示の
+     コンパイルが重くなるため） */
+  var CUSTOM_LAYERS_GLSL = [
+    '// ---------- カスタム枠：模様と光学効果の層 ----------',
+    '// ベース石の地（透明なら屈折、不透明なら shadePolished の地色）の上に、',
+    '// 模様と光学効果を層として重ねる。既存石では uCustom=0 で何もしない。',
+    '// 効果の位置は視線と光源の二等分方向で決まるので、揺れや照明の切替で',
+    '// 帯・星・閃光が実際に移る。ファイア（uDispersion）が効果の強さ、',
+    '// 内包物（uInclStrength）が模様・パッチの量として効く',
+    'vec3 hueShift(vec3 col, float ang){',
+    '  if(abs(ang) < 0.001) return col;',
+    '  float c = cos(ang); float s = sin(ang);',
+    '  mat3 m = mat3(',
+    '    0.299 + 0.701 * c + 0.168 * s, 0.587 - 0.587 * c + 0.330 * s, 0.114 - 0.114 * c - 0.500 * s,',
+    '    0.299 - 0.299 * c - 0.328 * s, 0.587 + 0.413 * c + 0.035 * s, 0.114 - 0.114 * c + 0.292 * s,',
+    '    0.299 - 0.300 * c + 1.250 * s, 0.587 - 0.588 * c - 1.050 * s, 0.114 + 0.886 * c - 0.203 * s);',
+    '  return max(m * col, vec3(0.0)); }',
+    'vec3 applyCustomLayers(vec3 col, vec3 ro, vec3 rd, vec3 rdW, vec4 entry,',
+    '                       float chord, mat3 invRot){',
+    '  if(uCustom < 0.5) return col;',
+    '  vec3 p = ro + rd * entry.x;',
+    '  vec3 n = normalize(entry.yzw);',
+    '  vec3 nW = normalize(uRot * n);',
+    '  vec3 V = -rdW;',
+    '  float ndv = max(dot(nW, V), 0.0);',
+    '  vec3 L1 = envToWorld(normalize(vec3(-0.4470, 0.7748, 0.4470)));',
+    '  vec3 L2 = envToWorld(normalize(vec3(0.8220, 0.3583, 0.4426)));',
+    '  float diff = pow(clamp(dot(nW, L1) * 0.5 + 0.5, 0.0, 1.0), 1.6);',
+    '  float bodyLight = (0.22 + 0.55 * diff) * uIntScale;',
+    '  vec3 tintMix = mix(vec3(1.0), uTint, 0.55);',
+    '  bool isBase = uShape > 0.5 && uShape < 1.5 && n.y < -0.85;',
+    '  float layerScale = isBase ? 0.15 : 1.0;',
+    '  vec3 q = uSeedRot * p + uSeedOffset;',
+    '  vec3 qp = uSeedRot * (p + rd * 0.16) + uSeedOffset; // 少し奥の層として評価',
+    '  vec3 Vst = invRot * V;',
+    '  vec3 Hst = normalize(invRot * L1 + Vst);',
+    '  vec3 Hseed = uSeedRot * Hst;',
+    '  float eff = clamp(uDispersion / 2.6, 0.0, 1.6) * layerScale;',
+    '  float inclF = clamp(uInclStrength, 0.0, 2.0);',
+    '  float pat = clamp(inclF / 1.2, 0.0, 1.5) * layerScale;',
+    '  // ファセットでは法線が面ごとに跳ぶので、帯や星の位置は表面の位置で決める',
+    '  vec2 surfXZ = uShape < 0.5 ? p.xz * 0.92 : n.xz;',
+    '  // 色味と色相はベースの地だけに掛ける（効果の色はそのまま残す）',
+    '  if(uCustomTintAmt > 0.001){',
+    '    float lum = dot(col, vec3(0.3333));',
+    '    vec3 tinted = lum * uCustomTint * 1.55;',
+    '    col = mix(col, tinted, clamp(uCustomTintAmt, 0.0, 1.0));',
+    '  }',
+    '  col = hueShift(col, uCustomHue);',
+    '  // ----- 模様・内包物の層 -----',
+    '  if(pat > 0.001 && uCustomPattern > 0.5){',
+    '    if(false){}',
+    '#if defined(PATTERN_1)',
+    '    else if(uCustomPattern < 1.5){ // 雲',
+    '      float c = cloud(q, 1.7, 1.7, 0.48, 0.82);',
+    '      float c2 = cloud(q, 2.9, 9.3, 0.56, 0.88);',
+    '      col += vec3(0.16, 0.18, 0.20) * (c * 0.8 + c2 * 0.5) * pat',
+    '           * (0.35 + 0.65 * ndv) * bodyLight * tintMix;',
+    '    }',
+    '#endif',
+    '#if defined(PATTERN_2)',
+    '    else if(uCustomPattern < 2.5){ // シルク（ルチル針）',
+    '      float sAmt = silk(q, 5.0);',
+    '      col += vec3(0.30, 0.29, 0.26) * sAmt * pat * (0.30 + 0.70 * ndv) * tintMix;',
+    '    }',
+    '#endif',
+    '#if defined(PATTERN_3)',
+    '    else if(uCustomPattern < 3.5){ // チューブ',
+    '      float tAmt = tubes(q, 5.2);',
+    '      col += vec3(0.24, 0.27, 0.28) * tAmt * pat * (0.30 + 0.70 * ndv) * tintMix;',
+    '    }',
+    '#endif',
+    '#if defined(PATTERN_4)',
+    '    else if(uCustomPattern < 4.5){ // マトリックス（母岩の脈）',
+    '      float mx = clamp(veinLine(q, 2.3, 0.85)',
+    '                     + 0.65 * veinLine(q + 5.7, 4.6, 0.55), 0.0, 1.0);',
+    '      vec3 mxCol = mix(vec3(0.10, 0.065, 0.03), vec3(0.22, 0.15, 0.075),',
+    '                       fbm(q * 3.0 + 7.7)) * (0.35 + bodyLight);',
+    '      col = mix(col, mxCol, clamp(mx * 1.05 * pat, 0.0, 0.92));',
+    '    }',
+    '#endif',
+    '#if defined(PATTERN_5)',
+    '    else if(uCustomPattern < 5.5){ // 縞（地の色を保った濃淡の帯）',
+    '      float warp = (fbm(q * 1.9 + 2.2) - 0.5) * 4.2;',
+    '      float bands = 0.5 + 0.5 * sin(q.z * 10.0 + q.x * 1.4 + warp);',
+    '      float bandF = mix(0.42, 1.28, smoothstep(0.12, 0.88, bands));',
+    '      col *= mix(1.0, bandF, clamp(0.62 * pat, 0.0, 0.92));',
+    '    }',
+    '#endif',
+    '#if defined(PATTERN_6)',
+    '    else if(uCustomPattern < 6.5){ // パイライト粒',
+    '      float py = clamp(specks(q, 6.5, 0.74, 0.94)',
+    '                     + 0.8 * specks(q + 3.9, 12.0, 0.78, 0.96), 0.0, 1.0);',
+    '      float glint = 0.45 + 0.85 * vnoise(q * 16.0 + 4.2)',
+    '                  * pow(max(dot(reflect(-L1, nW), V), 0.0), 3.0);',
+    '      col = mix(col, vec3(0.85, 0.62, 0.18) * glint * uIntScale * tintMix,',
+    '                clamp(py * 1.3 * pat, 0.0, 0.95));',
+    '    }',
+    '#endif',
+    '#if defined(PATTERN_7)',
+    '    else if(uCustomPattern >= 6.5){ // ピンポイント',
+    '      float sp = specks(q, 3.1, 0.66, 0.92);',
+    '      col = mix(col, vec3(0.30, 0.28, 0.25) * (0.4 + bodyLight),',
+    '                clamp(sp * 0.85 * pat, 0.0, 0.85));',
+    '      col += vec3(0.10) * sp * pat * ndv;',
+    '    }',
+    '#endif',
+    '  }',
+    '  // ----- 光学効果の層（複数同時可） -----',
+    '  if(eff > 0.001){',
+    '#if defined(EFFECT_PEARL)',
+    '    if(uCustomEffectsB.y > 0.5){ // 真珠干渉（オリエント）',
+    '      float mottle = fbm(q * 1.5 + 6.8);',
+    '      float orientT = ndv * 0.85 + mottle * 0.30 + Hst.x * 0.10;',
+    '      vec3 irid = mix(vec3(0.66, 0.63, 0.62), pastel(orientT), 0.45);',
+    '      float iridAmt = clamp((0.20 + 0.50 * pow(1.0 - ndv, 1.5)) * eff, 0.0, 0.72);',
+    '      col = mix(col, irid * (0.30 + 0.75 * bodyLight) * tintMix, iridAmt * 0.75);',
+    '      float sheen = pow(max(dot(reflect(-L1, nW), V), 0.0), 5.0);',
+    '      col += vec3(1.00, 0.94, 0.90) * sheen * 0.10 * eff * uIntScale * tintMix;',
+    '    }',
+    '#endif',
+    '#if defined(EFFECT_SCHILLER)',
+    '    if(uCustomEffectsA.z > 0.5){ // シラー（ムーンストーン）',
+    '      vec2 sc = vec2(Hst.x * 0.58, Hst.z * 0.46);',
+    '      float sd = length((surfXZ - sc) * vec2(1.18, 0.86));',
+    '      float schiller = exp(-sd * sd * 3.1) * (0.35 + 0.65 * ndv);',
+    '      vec3 schCol = mix(vec3(0.16, 0.38, 0.95), vec3(0.62, 0.78, 1.00), schiller);',
+    '      col += schCol * schiller * 0.55 * eff * uIntScale * tintMix;',
+    '    }',
+    '#endif',
+    '#if defined(EFFECT_FLASH)',
+    '    if(uCustomEffectsA.w > 0.5){ // 閃光（ラブラドライト）',
+    '      vec3 ch; vec3 ch2; float edge;',
+    '      vec3 qw = qp * 4.3 + 0.85 * (vec3(fbm(qp * 2.4), fbm(qp * 2.4 + 19.1),',
+    '                                       fbm(qp * 2.4 + 37.7)) - 0.5);',
+    '      opalPatch(qw, ch, ch2, edge);',
+    '      vec3 m = normalize(vec3((ch.x - 0.5) * 1.5, 0.55 + 0.65 * ch2.x,',
+    '                              (ch.y - 0.5) * 1.5));',
+    '      float align = clamp(dot(Hseed, m), 0.0, 1.0);',
+    '      vec3 flashCol = mix(vec3(0.05, 0.25, 0.95), vec3(0.02, 0.75, 0.62),',
+    '                          smoothstep(0.25, 0.62, ch2.y));',
+    '      flashCol = mix(flashCol, vec3(0.95, 0.62, 0.12),',
+    '                     smoothstep(0.72, 0.92, ch2.y));',
+    '      float flash = pow(align, 4.0) * smoothstep(0.0, 0.34, edge)',
+    '                  * (0.55 + 0.45 * fbm(qp * 5.0 + ch.x * 17.0))',
+    '                  * (0.30 + 0.70 * ch2.z) * (0.35 + 0.65 * ndv);',
+    '      float flashAlpha = clamp(flash * 0.95 * eff, 0.0, 0.82);',
+    '      col = mix(col, flashCol * (0.38 + 0.55 * flash) * uIntScale * tintMix,',
+    '                flashAlpha);',
+    '      col += flashCol * flashAlpha * 0.10 * uIntScale;',
+    '    }',
+    '#endif',
+    '#if defined(EFFECT_OPAL)',
+    '    if(uCustomEffectsA.x > 0.5){ // 遊色パッチ（オパール）',
+    '      vec3 H1 = uSeedRot * normalize(invRot * L1 + Vst);',
+    '      float hasThr = mix(0.72, 0.28, clamp(inclF / 2.0, 0.0, 1.0));',
+    '      vec4 play1 = opalPlay(qp, 11.5, H1, hasThr, 1.0);',
+    '      vec4 play3 = opalPlay(qp + vec3(7.3, 2.1, 4.9), 21.0, H1, hasThr + 0.12, 0.55);',
+    '      float playAmt = play1.a + play3.a;',
+    '      vec3 playCol = (play1.rgb * play1.a',
+    '                    + play3.rgb * play3.a) / max(playAmt, 0.001);',
+    '      float playAlpha = clamp(playAmt * 1.45 * eff',
+    '                      * (0.22 + 0.78 * ndv * ndv), 0.0, 0.88);',
+    '      float playBright = (0.42 + 0.80 * clamp(playAmt, 0.0, 1.2)) * uIntScale;',
+    '      col = mix(col, playCol * playBright * tintMix, playAlpha);',
+    '      col += playCol * playAlpha * 0.12 * uIntScale * tintMix;',
+    '    }',
+    '#endif',
+    '#if defined(EFFECT_BAND)',
+    '    if(uCustomEffectsA.y > 0.5){ // 光の帯（キャッツアイ）',
+    '      float center = clamp(Hst.x * 0.62, -0.58, 0.58);',
+    '      float s = surfXZ.x - center;',
+    '      float sigma = mix(0.052, 0.030, clamp(inclF / 1.6, 0.0, 1.0));',
+    '      float bandCore = exp(-s * s / (2.0 * sigma * sigma));',
+    '      float bandHalo = exp(-s * s / (2.0 * 0.17 * 0.17));',
+    '      float bandScale = eff * uIntScale * (0.45 + 0.55 * ndv);',
+    '      col += vec3(1.00, 0.97, 0.88) * tintMix',
+    '           * (bandCore * 0.62 + bandHalo * 0.14) * bandScale;',
+    '    }',
+    '#endif',
+    '#if defined(EFFECT_STAR)',
+    '    if(uCustomEffectsB.x > 0.5){ // スター（アステリズム）',
+    '      vec2 sc = vec2(Hst.x * 0.52, Hst.z * 0.42);',
+    '      vec2 dv = surfXZ - sc;',
+    '      float r = length(dv * vec2(1.0, 0.84));',
+    '      float ang = atan(dv.y, dv.x);',
+    '      float ray = pow(abs(cos(3.0 * ang + 0.52)), 34.0);',
+    '      float star = ray * exp(-r * 2.1) * smoothstep(1.05, 0.20, r);',
+    '      float centerGlow = exp(-r * r * 34.0);',
+    '      float sheen = exp(-r * r * 2.4);',
+    '      float starScale = eff * uIntScale * (0.40 + 0.60 * ndv);',
+    '      col += vec3(0.55, 0.65, 0.95) * sheen * 0.07 * starScale;',
+    '      col += vec3(0.88, 0.92, 1.00) * tintMix',
+    '           * (star * 0.78 + centerGlow * 0.58) * starScale;',
+    '    }',
+    '#endif',
+    '  }',
+    '  return col;',
+    '}'
+  ].join('\n');
+  var CUSTOM_LAYERS_STUB = [
+    'vec3 applyCustomLayers(vec3 col, vec3 ro, vec3 rd, vec3 rdW, vec4 entry,',
+    '                       float chord, mat3 invRot){ return col; }'
   ].join('\n');
 
 
@@ -2095,7 +2451,23 @@
       scatter: [0.62, 1.00, 0.96, 0.94], causticScale: 0.02,
       formNote: '真珠光沢', fireLabel: '干渉', inclLabel: '色ムラ',
       specMain: '屈折率 約1.53 ／ 真珠層の干渉 ／ アラゴナイト',
-      specNote: '柔らかい虹色のオリエントと面で光る真珠光沢' }
+      specNote: '柔らかい虹色のオリエントと面で光る真珠光沢' },
+    // カスタム枠：既存23種とは別の組み合わせ専用の枠。ここにある値は
+    // 既定の組み合わせ（ダイヤモンド＋ラウンド＋遊色）の表示用で、実際の
+    // 描画パラメータはインスタンスごとの設定から組み立て直す
+    { key: 'custom', materialType: 'custom', shaderCode: 20, group: 'custom',
+      title: 'カスタム', short: 'カスタム',
+      accent: '#d8c8f2', accentBg: 'rgba(150,120,210,.30)',
+      dotGradient: 'linear-gradient(135deg, #e88a6a 0%, #f2d492 22%, #7fe0b0 45%, #57c7dd 68%, #b48ae0 100%)',
+      ior: 2.417, dispersion: 0.044,
+      absAlong: [0.03, 0.03, 0.03, 0.03, 0.03, 0.03, 0.03, 0.03],
+      absAcross: [0.03, 0.03, 0.03, 0.03, 0.03, 0.03, 0.03, 0.03],
+      fluor: [0, 0, 0], gain: 1.00, edge: 0.30, desat: 0.03,
+      halo: [0.10, 0.12, 0.17],
+      scatter: [0.32, 1.00, 1.00, 1.00], causticScale: 1.0,
+      formNote: '組み合わせ', fireLabel: '効果の強さ', inclLabel: '模様の量',
+      specMain: 'ベース・形状・効果・模様を組み合わせ',
+      specNote: 'パラメータを切り替えて様々な石を作れる枠' }
 
   ];
   /* 石種の分類と材質コードの既定値。group はUIの「透明系／不透明・半透明系」
@@ -2104,7 +2476,8 @@
   var MATERIAL_CODE = {
     'faceted-transparent': 0, 'play-of-color': 1, 'chatoyant': 2,
     'adularescent': 3, 'labradorescent': 4, 'asterism': 5,
-    'opaque-pattern': 7, 'translucent': 10, 'vitreous': 11, 'nacreous': 12
+    'opaque-pattern': 7, 'translucent': 10, 'vitreous': 11, 'nacreous': 12,
+    'custom': 20
   };
   STONES.forEach(function (stone) {
     stone.materialType = stone.materialType || 'faceted-transparent';
@@ -2114,6 +2487,159 @@
     stone.group = stone.group
       || (stone.materialType === 'faceted-transparent' ? 'transparent' : 'opaque');
   });
+
+  /* ---------- カスタム枠のカタログと設定 ---------- */
+  var CUSTOM_EFFECTS = [
+    { key: 'opal', label: '遊色パッチ' },
+    { key: 'band', label: '光の帯' },
+    { key: 'schiller', label: 'シラー' },
+    { key: 'flash', label: '閃光' },
+    { key: 'star', label: 'スター' },
+    { key: 'pearl', label: '真珠干渉' }
+  ];
+  var CUSTOM_PATTERNS = [
+    { key: 'none', label: 'なし', code: 0 },
+    { key: 'cloud', label: '雲', code: 1 },
+    { key: 'silk', label: 'シルク', code: 2 },
+    { key: 'tubes', label: 'チューブ', code: 3 },
+    { key: 'matrix', label: 'マトリックス', code: 4 },
+    { key: 'stripes', label: '縞', code: 5 },
+    { key: 'pyrite', label: 'パイライト粒', code: 6 },
+    { key: 'specks', label: 'ピンポイント', code: 7 }
+  ];
+  // 色味プリセット：透明ベースでは吸収曲線（abs）を寄せ、不透明ベースでは
+  // 地の色へ rgb を掛ける。どちらでも「その色味の石」として見えるようにする
+  var CUSTOM_TINTS = [
+    { key: 'none', label: 'ベースのまま', rgb: [1, 1, 1], amt: 0, abs: null },
+    { key: 'clear', label: '無色', rgb: [1.05, 1.05, 1.08], amt: 0.55,
+      abs: [0.03, 0.03, 0.03, 0.03, 0.03, 0.03, 0.03, 0.03] },
+    { key: 'red', label: '赤', rgb: [1.25, 0.28, 0.34], amt: 0.72,
+      abs: [1.50, 1.15, 1.45, 1.95, 1.60, 0.42, 0.10, 0.05] },
+    { key: 'blue', label: '青', rgb: [0.30, 0.52, 1.30], amt: 0.72,
+      abs: [0.30, 0.10, 0.75, 1.15, 1.45, 1.65, 1.70, 1.60] },
+    { key: 'green', label: '緑', rgb: [0.30, 1.15, 0.55], amt: 0.72,
+      abs: [0.90, 0.70, 0.26, 0.36, 0.90, 1.05, 1.00, 0.85] },
+    { key: 'purple', label: '紫', rgb: [0.72, 0.38, 1.20], amt: 0.72,
+      abs: [0.44, 0.38, 0.92, 1.30, 1.12, 0.62, 0.43, 0.38] },
+    { key: 'yellow', label: '黄', rgb: [1.25, 1.02, 0.30], amt: 0.68,
+      abs: [1.40, 1.00, 0.45, 0.18, 0.15, 0.25, 0.40, 0.50] },
+    { key: 'pink', label: '桃', rgb: [1.25, 0.58, 0.72], amt: 0.68,
+      abs: [0.50, 0.35, 0.70, 1.00, 0.75, 0.25, 0.12, 0.10] },
+    { key: 'black', label: '黒', rgb: [0.16, 0.16, 0.19], amt: 0.85,
+      abs: [1.80, 1.75, 1.70, 1.70, 1.72, 1.75, 1.78, 1.80] }
+  ];
+  function customCatalogEntry(list, key, what) {
+    for (var i = 0; i < list.length; i++) if (list[i].key === key) return list[i];
+    throw new Error('未知の' + what + 'です: ' + key);
+  }
+  function baseStoneOf(key) {
+    for (var i = 0; i < STONES.length; i++) {
+      if (STONES[i].key === key && key !== 'custom') return STONES[i];
+    }
+    throw new Error('未知のベース石です: ' + key);
+  }
+  function defaultCustomConfig() {
+    var base = baseStoneOf('diamond');
+    return { base: 'diamond', shape: 'round', effects: ['opal'],
+             pattern: 'none', tint: 'none', hue: 0,
+             ior: base.ior, dispersion: base.dispersion };
+  }
+  // 設定の正規化。partial の指定だけを prev へ重ねる。ベース石を変えて
+  // 屈折率・分散の指定が無ければ、新しいベースの値へ戻す
+  function normalizeCustom(partial, prev) {
+    var input = partial || {};
+    var cfg = {
+      base: prev.base, shape: prev.shape, effects: prev.effects.slice(),
+      pattern: prev.pattern, tint: prev.tint, hue: prev.hue,
+      ior: prev.ior, dispersion: prev.dispersion
+    };
+    var baseKey = input.base !== undefined ? input.base
+      : input.baseStone !== undefined ? input.baseStone
+      : input.stone !== undefined ? input.stone : undefined;
+    if (baseKey !== undefined) cfg.base = baseStoneOf(baseKey).key;
+    var shapeKey = input.shape !== undefined ? input.shape
+      : input.cut !== undefined ? input.cut : undefined;
+    if (shapeKey !== undefined) {
+      var found = false;
+      CUTS.forEach(function (c) { if (c.key === shapeKey) found = true; });
+      if (!found) throw new Error('未知の形状です: ' + shapeKey);
+      cfg.shape = shapeKey;
+    }
+    var effectsIn = input.effects !== undefined ? input.effects
+      : input.effect !== undefined ? input.effect : undefined;
+    if (effectsIn !== undefined) {
+      var list = [];
+      if (typeof effectsIn === 'string') list = effectsIn === 'none' ? [] : [effectsIn];
+      else if (Array.isArray(effectsIn)) list = effectsIn.slice();
+      else if (effectsIn && typeof effectsIn === 'object') {
+        Object.keys(effectsIn).forEach(function (k) { if (effectsIn[k]) list.push(k); });
+      }
+      cfg.effects = [];
+      list.forEach(function (k) {
+        if (k === 'none') return;
+        customCatalogEntry(CUSTOM_EFFECTS, k, '光学効果');
+        if (cfg.effects.indexOf(k) < 0) cfg.effects.push(k);
+      });
+    }
+    if (input.pattern !== undefined) {
+      cfg.pattern = customCatalogEntry(CUSTOM_PATTERNS, input.pattern, '模様').key;
+    }
+    var tintKey = input.tint !== undefined ? input.tint
+      : input.colorPreset !== undefined ? input.colorPreset : undefined;
+    if (tintKey !== undefined) {
+      cfg.tint = customCatalogEntry(CUSTOM_TINTS, tintKey, '色味').key;
+    }
+    var hueIn = input.hue !== undefined ? input.hue : input.hueShift;
+    if (hueIn !== undefined) {
+      var hue = numOr(hueIn, cfg.hue);
+      cfg.hue = ((hue + 180) % 360 + 360) % 360 - 180;
+    }
+    var base = baseStoneOf(cfg.base);
+    if (input.ior !== undefined) cfg.ior = Math.min(3.0, Math.max(1.0, numOr(input.ior, cfg.ior)));
+    else if (baseKey !== undefined) cfg.ior = base.ior;
+    if (input.dispersion !== undefined) {
+      cfg.dispersion = Math.min(0.12, Math.max(0, numOr(input.dispersion, cfg.dispersion)));
+    } else if (baseKey !== undefined) cfg.dispersion = base.dispersion;
+    return cfg;
+  }
+  function copyCustomConfig(cfg) {
+    return { base: cfg.base, shape: cfg.shape, effects: cfg.effects.slice(),
+             pattern: cfg.pattern, tint: cfg.tint, hue: cfg.hue,
+             ior: cfg.ior, dispersion: cfg.dispersion };
+  }
+  // 設定から描画用の石定義を組み立てる。ベース石の土台（吸収曲線・蛍光・
+  // 散乱・ハロー等）を引き継ぎ、屈折率・分散・色味・模様レシピを上書きする
+  function buildCustomStone(cfg) {
+    var base = baseStoneOf(cfg.base);
+    var tint = customCatalogEntry(CUSTOM_TINTS, cfg.tint, '色味');
+    var transparent = base.materialType === 'faceted-transparent';
+    function blendAbs(abs) {
+      if (!tint.abs || !transparent) return abs.slice();
+      return abs.map(function (v, i) { return v * 0.12 + tint.abs[i] * 0.88; });
+    }
+    var faceted = cfg.shape !== 'cabochon' && cfg.shape !== 'sphere';
+    return {
+      key: 'custom', materialType: 'custom', shaderCode: 20, group: 'custom',
+      baseKey: base.key, baseMaterialType: base.materialType,
+      baseShaderCode: base.shaderCode, custom: copyCustomConfig(cfg),
+      title: 'カスタム', short: 'カスタム',
+      accent: base.accent, accentBg: base.accentBg,
+      dot: base.dot, dotGradient: base.dotGradient,
+      inclusion: 'custom-' + cfg.pattern,
+      ior: cfg.ior, dispersion: cfg.dispersion,
+      absAlong: blendAbs(base.absAlong), absAcross: blendAbs(base.absAcross),
+      fluor: base.fluor.slice(),
+      gain: base.gain, edge: faceted ? Math.max(base.edge, 0.20) : 0,
+      desat: base.desat, halo: base.halo.slice(), scatter: base.scatter.slice(),
+      causticScale: transparent
+        ? (base.causticScale === undefined ? 1.0 : base.causticScale)
+        : (base.causticScale === undefined ? 0.08 : base.causticScale),
+      formNote: '組み合わせ', fireLabel: '効果の強さ', inclLabel: '模様の量',
+      specMain: 'ベース ' + base.title + ' ／ 屈折率 ' + cfg.ior.toFixed(3)
+        + ' ／ 分散 ' + cfg.dispersion.toFixed(3),
+      specNote: 'カスタムの組み合わせ'
+    };
+  }
 
   /* ================= 5. 個体差 ================= */
   /* 個体差：シードから内包物場の向き・ずれ、色の濃さ、内包物の量を決める。
@@ -2182,7 +2708,9 @@
     'vitreous': { key: 'vitreous', label: 'ガラス質（黒曜石等）',
       status: 'implemented', geometry: 'cabochon', shading: 'vitreous' },
     'nacreous': { key: 'nacreous', label: '真珠層の干渉（真珠等）',
-      status: 'implemented', geometry: 'sphere', shading: 'nacreous' }
+      status: 'implemented', geometry: 'sphere', shading: 'nacreous' },
+    'custom': { key: 'custom', label: 'カスタム（ベース＋模様＋効果の層）',
+      status: 'implemented', geometry: 'custom', shading: 'layered-custom' }
   };
   function registerMaterialType(def) {
     if (!def || !def.key) throw new Error('材質タイプには key が必要です');
@@ -2206,6 +2734,96 @@
     INCLUSION_RECIPES[key] = recipe;
     return recipe;
   }
+  // カスタムの模様レシピ：透明ベースでは内部の場として積分され、不透明
+  // ベースではシェーダーの模様層が同じ模様を表面へ重ねる。既存石の
+  // 内包物（エメラルドの雲、ルビーのシルク、アクアマリンのチューブ等）
+  // の配合を流用している
+  INCLUSION_RECIPES['custom-none'] = {
+    inclBody: 'return vec3(0.0, 0.0, 1.0);', crackBody: '' };
+  INCLUSION_RECIPES['custom-cloud'] = {
+    inclBody: `float c = cloud(p, 1.7, 1.7, 0.48, 0.82);
+     float c2 = cloud(p, 2.9, 9.3, 0.56, 0.88);
+     float conc = 0.82 + 0.36 * smoothstep(0.30, 0.74, fbm(p * 1.5 + 4.0));
+     return vec3(0.40 * c + 0.15 * c2, 0.56 * c + 0.20 * c2, conc);`,
+    crackBody: `testCrack(aSeed, bSeed, normalize(vec3(0.55, 0.75, 0.36)), 0.12,
+               vec3(0.0), 0.95, 0.40);` };
+  INCLUSION_RECIPES['custom-silk'] = {
+    inclBody: `float s = silk(p, 5.0);
+     float w = veil(p, 6.4);
+     return vec3(0.07 * s + 0.04 * w, 0.68 * s + 0.16 * w,
+                 0.86 + 0.28 * smoothstep(0.32, 0.74, fbm(p * 1.8 + 7.0)));`,
+    crackBody: '' };
+  INCLUSION_RECIPES['custom-tubes'] = {
+    inclBody: `float t = tubes(p, 5.2);
+     return vec3(0.14 * t, 0.50 * t,
+                 0.84 + 0.32 * smoothstep(0.32, 0.72, fbm(p * 1.5 + 6.0)));`,
+    crackBody: '' };
+  INCLUSION_RECIPES['custom-matrix'] = {
+    inclBody: `float mx = pow(ridged(p * 2.3 + (fbm(p * 1.7) - 0.5)), 7.0);
+     return vec3(0.85 * mx, 0.18 * mx,
+                 0.88 + 0.24 * smoothstep(0.32, 0.72, fbm(p * 1.5 + 11.0)));`,
+    crackBody: '' };
+  INCLUSION_RECIPES['custom-stripes'] = {
+    inclBody: `float warp = (fbm(p * 1.9 + 2.2) - 0.5) * 4.2;
+     float bands = 0.5 + 0.5 * sin(p.z * 10.0 + p.x * 1.4 + warp);
+     float conc = 0.45 + 0.95 * smoothstep(0.15, 0.85, bands);
+     return vec3(0.05 * bands, 0.10 * bands, conc);`,
+    crackBody: '' };
+  INCLUSION_RECIPES['custom-pyrite'] = {
+    inclBody: `float sp = specks(p, 6.5, 0.74, 0.94);
+     return vec3(0.90 * sp, 0.30 * sp,
+                 0.88 + 0.24 * smoothstep(0.32, 0.72, fbm(p * 1.5 + 13.0)));`,
+    crackBody: '' };
+  INCLUSION_RECIPES['custom-specks'] = {
+    inclBody: `float sp = specks(p, 3.1, 0.66, 0.92);
+     float c = cloud(p, 1.5, 3.1, 0.54, 0.86);
+     return vec3(0.85 * sp + 0.14 * c, 0.26 * sp + 0.14 * c,
+                 0.88 + 0.24 * smoothstep(0.32, 0.72, fbm(p * 1.4 + 8.0)));`,
+    crackBody: '' };
+  // カスタム描画用レシピ：模様ごとの配合（上の custom-* と同じ内容）を
+  // uCustomPattern の uniform 分岐で1本にまとめたもの。カスタムは
+  // 実機GPUではベース石・模様・効果の組み合わせによらず単一プログラムで描くので、
+  // 組み合わせを切り替えても再コンパイルが起きず、uniform の差し替え
+  // だけで即座に応答する（組み合わせごとにコンパイルしていた頃は、
+  // ソフトウェア描画環境で切り替えが長時間メインスレッドを塞いだ）
+  var CUSTOM_UNIFIED_RECIPE = {
+    inclBody: `
+     if(uCustomPattern < 0.5){ return vec3(0.0, 0.0, 1.0); }
+     else if(uCustomPattern < 1.5){
+       float c = cloud(p, 1.7, 1.7, 0.48, 0.82);
+       float c2 = cloud(p, 2.9, 9.3, 0.56, 0.88);
+       float conc = 0.82 + 0.36 * smoothstep(0.30, 0.74, fbm(p * 1.5 + 4.0));
+       return vec3(0.40 * c + 0.15 * c2, 0.56 * c + 0.20 * c2, conc); }
+     else if(uCustomPattern < 2.5){
+       float s = silk(p, 5.0);
+       float w = veil(p, 6.4);
+       return vec3(0.07 * s + 0.04 * w, 0.68 * s + 0.16 * w,
+                   0.86 + 0.28 * smoothstep(0.32, 0.74, fbm(p * 1.8 + 7.0))); }
+     else if(uCustomPattern < 3.5){
+       float t = tubes(p, 5.2);
+       return vec3(0.14 * t, 0.50 * t,
+                   0.84 + 0.32 * smoothstep(0.32, 0.72, fbm(p * 1.5 + 6.0))); }
+     else if(uCustomPattern < 4.5){
+       float mx = pow(ridged(p * 2.3 + (fbm(p * 1.7) - 0.5)), 7.0);
+       return vec3(0.85 * mx, 0.18 * mx,
+                   0.88 + 0.24 * smoothstep(0.32, 0.72, fbm(p * 1.5 + 11.0))); }
+     else if(uCustomPattern < 5.5){
+       float warp = (fbm(p * 1.9 + 2.2) - 0.5) * 4.2;
+       float bands = 0.5 + 0.5 * sin(p.z * 10.0 + p.x * 1.4 + warp);
+       float conc = 0.45 + 0.95 * smoothstep(0.15, 0.85, bands);
+       return vec3(0.05 * bands, 0.10 * bands, conc); }
+     else if(uCustomPattern < 6.5){
+       float sp = specks(p, 6.5, 0.74, 0.94);
+       return vec3(0.90 * sp, 0.30 * sp,
+                   0.88 + 0.24 * smoothstep(0.32, 0.72, fbm(p * 1.5 + 13.0))); }
+     else {
+       float sp = specks(p, 3.1, 0.66, 0.92);
+       float c = cloud(p, 1.5, 3.1, 0.54, 0.86);
+       return vec3(0.85 * sp + 0.14 * c, 0.26 * sp + 0.14 * c,
+                   0.88 + 0.24 * smoothstep(0.32, 0.72, fbm(p * 1.4 + 8.0))); }`,
+    crackBody: `if(uCustomPattern > 0.5 && uCustomPattern < 1.5){
+       testCrack(aSeed, bSeed, normalize(vec3(0.55, 0.75, 0.36)), 0.12,
+                 vec3(0.0), 0.95, 0.40); }` };
 
   function registerStone(def) {
     if (!def || !def.key) throw new Error('石種定義には key が必要です');
@@ -2291,7 +2909,8 @@
   /* ---------- WebGL描画エンジン＋操作API ----------
      canvas 1枚につき1インスタンス。状態（石種・カット・照明・個体・
      視点・解像度調整）はインスタンスごとに独立している。
-     options: stone / cut / lighting（キーまたは番号）、fire（分散倍率）、
+     options: stone / cut / lighting（キーまたは番号）、custom（カスタム設定）、
+     fire（分散倍率。カスタムでは効果の強さ）、
      inclusion、sway（揺れの速さ）、pedestal、playing、individualId、
      interactive（ドラッグ・ピンチ・ホイール。既定true）、
      fitWindow（全画面表示でウィンドウサイズ基準にする）、onError。
@@ -2309,11 +2928,21 @@
     var rendererName = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : '';
     var softwareGL = /swiftshader|llvmpipe|software/i.test(rendererName);
 
-    function compile(type, src) {
+    // KHR_parallel_shader_compile が使える環境では、カスタムへの
+    // 切り替えでシェーダーのコンパイルが終わるまでメインスレッドを
+    // 塞がない。完了までは前の石を表示し続け、終わったら差し替える。
+    // ソフトウェア描画でも有効にする：コンパイルはワーカースレッドで
+    // 進み、描画とCPUを取り合ってフレームは遅くなっても、クリックや
+    // パネル操作への応答は止まらない（同期コンパイルだと切り替え
+    // 操作そのものが数十秒返らなくなる環境があった）。
+    // 既存石の切り替えは従来どおりソフトウェア描画では同期コンパイル
+    // し、クリック直後の表示が選んだ石と食い違わないようにする
+    var parallelCompile = gl.getExtension('KHR_parallel_shader_compile');
+    function compile(type, src, async) {
       var sh = gl.createShader(type);
       gl.shaderSource(sh, src);
       gl.compileShader(sh);
-      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+      if (!async && !gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
         console.error(gl.getShaderInfoLog(sh));
         throw new Error('shader compile failed');
       }
@@ -2334,23 +2963,116 @@
       'uSeedRot', 'uSeedOffset', 'uSeedDensity', 'uSeedIncl', 'uStoneTint',
       'uPedestal', 'uProngs[0]', 'uGirdleY', 'uClawY', 'uClawIn', 'uPivotY',
       'uShadowRadii', 'uShadowMod', 'uCausticTint', 'uCausticStrength',
-      'uPose', 'uTime', 'uMaterial', 'uShape'
+      'uPose', 'uTime', 'uMaterial', 'uShape',
+      'uCustom', 'uCustomBaseMaterial', 'uCustomEffectsA', 'uCustomEffectsB',
+      'uCustomPattern', 'uCustomTint', 'uCustomTintAmt', 'uCustomHue'
     ];
     var gemPrograms = {};
     var prog = null, U = null, aPos = -1;
+    var pendingProgram = null; // { key, gp, apply } コンパイル完了待ち
+    var precompileProgram = null; // 事前コンパイル中のプログラム（表示は切り替えない）
+    var precompileAt = 0; // 次の事前コンパイルを始める時刻
+    var precompileQueue = []; // 事前コンパイル待ちのカスタム石定義
+    var dirty = true; // 次フレームで描き直す必要があるか（ソフトウェア描画の静止用）
+    function ensureProgramReady(gp) {
+      if (!gp.ready) {
+        gp.shaders.forEach(function (sh) {
+          if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+            console.error(gl.getShaderInfoLog(sh));
+            throw new Error('shader compile failed');
+          }
+        });
+        if (!gl.getProgramParameter(gp.prog, gl.LINK_STATUS)) {
+          console.error(gl.getProgramInfoLog(gp.prog));
+          throw new Error('shader link failed');
+        }
+        var u = {};
+        UNIFORM_NAMES.forEach(function (name) {
+          u[name] = gl.getUniformLocation(gp.prog, name);
+        });
+        gp.U = u;
+        gp.aPos = gl.getAttribLocation(gp.prog, 'aPos');
+        gp.ready = true;
+      }
+    }
+    function activateProgram(gp) {
+      dirty = true;
+      ensureProgramReady(gp);
+      prog = gp.prog; U = gp.U; aPos = gp.aPos;
+      gl.useProgram(prog);
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.enableVertexAttribArray(aPos);
+      gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+    }
+    function cancelPendingProgram() {
+      if (pendingProgram && pendingProgram.timer) {
+        clearTimeout(pendingProgram.timer);
+      }
+      pendingProgram = null;
+    }
+    function pollPendingProgram() {
+      if (!pendingProgram || !pendingProgram.gp) return;
+      var gp = pendingProgram.gp;
+      if (parallelCompile && !gp.ready
+          && !gl.getProgramParameter(gp.prog,
+               parallelCompile.COMPLETION_STATUS_KHR)) return;
+      var pending = pendingProgram;
+      pendingProgram = null;
+      if (precompileProgram === gp) precompileProgram = null;
+      try {
+        activateProgram(gp);
+      } catch (err) {
+        console.error(err);
+        if (options.onError) options.onError(err);
+        return;
+      }
+      if (pending.apply) pending.apply();
+      if (options.onProgramChange) options.onProgramChange();
+    }
+    // カスタムのプログラムは、初期表示の後にバックグラウンドで
+    // 事前コンパイルしておく。実機GPUでは統一プログラム1本、
+    // ソフトウェア描画では既定とプリセットの組み合わせを1本ずつ
+    // 順にコンパイルする（全分岐入りはソフトウェア描画で全分岐を
+    // 評価して極端に重くなるため、組み合わせごとに絞る）。
+    // カスタムやプリセットを選んだときにコンパイル待ちが無くなる。
+    // 非同期コンパイルが使えない環境ではメインスレッドを塞いでしまう
+    // ため事前コンパイルは行わず、選択時にUIを描いてから
+    // コンパイルする（useGemProgram の遅延経路）
+    function pollPrecompile() {
+      if (!parallelCompile || destroyed) return;
+      if (precompileProgram) {
+        var gp = precompileProgram;
+        if (!gp.ready && gl.getProgramParameter(gp.prog,
+              parallelCompile.COMPLETION_STATUS_KHR)) {
+          precompileProgram = null;
+          try { ensureProgramReady(gp); } catch (err) { console.error(err); }
+        }
+        return;
+      }
+      if (precompileAt && performance.now() >= precompileAt && prog
+          && !pendingProgram) {
+        var stone = precompileQueue.shift();
+        if (!stone) { precompileAt = 0; return; }
+        // 次は少し間を空けてから。コンパイル中は precompileProgram
+        // の完了待ちが優先される
+        precompileAt = performance.now() + 400;
+        useGemProgram(stone, null, true);
+      }
+    }
     // 材質タイプごとの描画方式への振り分け。透明ファセットは平面群の
     // 光線追跡＋波長評価、不透明・半透明は研磨面（カボション／真珠の
     // 球体）専用シェーディングで、同じシェーダー内の uMaterial / uShape
     // で分岐する。
     // 内包物レシピだけが違うプログラムを石種ごとに作ってキャッシュする
-    function useGemProgram(stone) {
+    function useGemProgram(stone, apply, precompileOnly) {
       var material = MATERIAL_TYPES[stone.materialType || 'faceted-transparent'];
       if (!material || material.status !== 'implemented') {
         throw new Error('未実装の材質タイプです: ' + (stone.materialType || '(なし)'));
       }
       var recipe = INCLUSION_RECIPES[stone.inclusion || stone.key];
       if (!recipe) {
-        if (stone.materialType === 'faceted-transparent') {
+        if (stone.materialType === 'faceted-transparent'
+            || stone.materialType === 'custom') {
           throw new Error('内包物レシピがありません: ' + (stone.inclusion || stone.key));
         }
         // 不透明・半透明系の材質は内包物場を使わないので空のレシピでよい
@@ -2359,27 +3081,168 @@
       // 不透明・半透明系は内包物レシピが空でシェーダーが同一なので、
       // 石種ごとにコンパイルし直さず1つのプログラムを共有する
       // （分岐は uMaterial の値だけで切り替わる）
-      var programKey = (stone.materialType === 'faceted-transparent'
+      // カスタムは実機GPUではベース石・模様・効果の全分岐を含む
+      // 単一の統一プログラムで描く。組み合わせの切り替えは uniform
+      // （uCustomBaseMaterial / uCustomPattern / uCustomEffects*）の
+      // 差し替えだけになり、再コンパイルが一切起きない。
+      // ソフトウェア描画では全分岐入りシェーダーが全分岐を評価して
+      // 極端に重くなるため、選択中の組み合わせだけに絞った
+      // プログラムを組み合わせごとにキャッシュし、既定とプリセット
+      // 分を非同期で事前コンパイルしておく
+      var isCustomStone = stone.materialType === 'custom';
+      var unifiedCustom = isCustomStone && !softwareGL;
+      var customCfg = isCustomStone && stone.custom
+        ? stone.custom : defaultCustomConfig();
+      if (unifiedCustom) recipe = CUSTOM_UNIFIED_RECIPE;
+      // ソフトウェア描画では描画経路ごとにシェーダーを絞る：
+      // A=透明ベース+ファセット（光線追跡のみ）、
+      // B=透明ベース+カボション/球体（研磨面の屈折のみ）、
+      // C=不透明ベース（地色+層のみ。入口形状でさらに分ける）
+      var swCategory = '';
+      if (isCustomStone && !unifiedCustom) {
+        var shapePolished = customCfg.shape === 'cabochon'
+          || customCfg.shape === 'sphere';
+        swCategory = stone.baseShaderCode > 0
+          ? (shapePolished ? 'Cp' : 'Cf') : (shapePolished ? 'B' : 'A');
+      }
+      var programKey = isCustomStone
+        ? (unifiedCustom ? 'custom-unified'
+          : 'custom-' + swCategory + '-' + customCfg.pattern + '-'
+            + stone.baseShaderCode
+            + '-' + customCfg.effects.slice().sort().join('.'))
+        : (stone.materialType === 'faceted-transparent'
         || INCLUSION_RECIPES[stone.inclusion || stone.key])
         ? stone.key : 'polished-shared';
-      var gp = gemPrograms[programKey];
-      if (!gp) {
+      function buildProgram(syncCompile) {
         var p = gl.createProgram();
-        gl.attachShader(p, compile(gl.VERTEX_SHADER, VERT));
-        gl.attachShader(p, compile(gl.FRAGMENT_SHADER,
-          FRAG.replace('__INCL_BODY__', recipe.inclBody)
-              .replace('__CRACK_BODY__', recipe.crackBody)));
+        var asyncCompile = !!parallelCompile && !syncCompile;
+        var vertShader = compile(gl.VERTEX_SHADER, VERT, asyncCompile);
+        gl.attachShader(p, vertShader);
+        var defines = '';
+        if (isCustomStone && !unifiedCustom) {
+          defines += '#define SW_SIMPLE_ENV\n';
+          if (swCategory === 'A') {
+            defines += '#define SW_TRACE_ONLY\n#define SW_FACETED_ENTRY\n';
+          } else if (swCategory === 'B') {
+            defines += '#define SW_POLISHED_ONLY\n#define SW_POLISHED_ENTRY\n';
+          } else {
+            defines += '#define SW_POLISHED_ONLY\n#define SW_OPAQUE_ONLY\n'
+              + (swCategory === 'Cp' ? '#define SW_POLISHED_ENTRY\n'
+                                     : '#define SW_FACETED_ENTRY\n');
+          }
+          if (stone.baseShaderCode > 0) {
+            defines += '#define SHADE_' + stone.baseShaderCode + '\n';
+          }
+          var patCode = customCatalogEntry(CUSTOM_PATTERNS,
+            customCfg.pattern, '模様').code;
+          if (patCode > 0) defines += '#define PATTERN_' + patCode + '\n';
+          customCfg.effects.forEach(function (k) {
+            defines += '#define EFFECT_' + k.toUpperCase() + '\n';
+          });
+        } else {
+          for (var dc = 1; dc <= 12; dc++) defines += '#define SHADE_' + dc + '\n';
+          if (unifiedCustom) {
+            for (var pc = 1; pc <= 7; pc++) defines += '#define PATTERN_' + pc + '\n';
+            CUSTOM_EFFECTS.forEach(function (ef) {
+              defines += '#define EFFECT_' + ef.key.toUpperCase() + '\n';
+            });
+          }
+        }
+        // ソフトウェア描画ではシェーダーコンパイル自体が数十秒級に
+        // なるため、カスタムだけ最適化を切ってコンパイルを速くする
+        // （描画は低解像度＋間引きで吸収する。既存石は従来どおり）
+        if (softwareGL && isCustomStone) {
+          defines = '#pragma optimize(off)\n' + defines;
+        }
+        var fragSrc = FRAG.replace('__INCL_BODY__', recipe.inclBody)
+          .replace('__CRACK_BODY__', recipe.crackBody)
+          .replace('__CUSTOM_LAYERS__',
+            isCustomStone ? CUSTOM_LAYERS_GLSL : CUSTOM_LAYERS_STUB)
+          .replace('precision highp float;',
+                   (softwareGL ? 'precision mediump float;'
+                               : 'precision highp float;')
+                   + '\n' + defines);
+        if (softwareGL && isCustomStone) {
+          // コメントと空行・行頭空白を落としてコンパイル入力を縮める
+          fragSrc = fragSrc.split('\n').map(function (line) {
+            var c = line.indexOf('//');
+            return (c >= 0 ? line.slice(0, c) : line).trim();
+          }).filter(function (line) { return line.length > 0; }).join('\n');
+        }
+        var fragShader = compile(gl.FRAGMENT_SHADER, fragSrc, asyncCompile);
+        gl.attachShader(p, fragShader);
         gl.linkProgram(p);
-        var u = {};
-        UNIFORM_NAMES.forEach(function (name) { u[name] = gl.getUniformLocation(p, name); });
-        gp = { prog: p, U: u, aPos: gl.getAttribLocation(p, 'aPos') };
-        gemPrograms[programKey] = gp;
+        var built = { prog: p, U: null, aPos: -1, ready: false,
+                      shaders: [vertShader, fragShader] };
+        gemPrograms[programKey] = built;
+        return built;
       }
-      prog = gp.prog; U = gp.U; aPos = gp.aPos;
-      gl.useProgram(prog);
-      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-      gl.enableVertexAttribArray(aPos);
-      gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+      var gp = gemPrograms[programKey];
+      if (precompileOnly) {
+        // 事前コンパイルは非同期コンパイルが使えるときだけ行う
+        if (!parallelCompile) return false;
+        if (!gp) gp = buildProgram(false);
+        if (!gp.ready) precompileProgram = gp;
+        return gp.ready;
+      }
+      if (gp && gp.ready) {
+        cancelPendingProgram();
+        activateProgram(gp);
+        if (apply) apply();
+        return true;
+      }
+      // 初回表示は同期コンパイルして、最初のフレームから石を描く
+      // （非同期だとコンパイル完了まで真っ黒な画面になるため）
+      if (!prog && !pendingProgram) {
+        if (!gp) gp = buildProgram(true);
+        activateProgram(gp);
+        if (apply) apply();
+        return true;
+      }
+      // カスタムへの切り替えは、ソフトウェア描画でも非同期コンパイル
+      // で行い、操作への応答を止めない。既存石は実機GPUでは従来どおり
+      // 非同期、ソフトウェア描画では同期（クリック直後の表示を
+      // 選んだ石と一致させるため）
+      if (parallelCompile && (isCustomStone || !softwareGL)) {
+        if (!gp) gp = buildProgram(false);
+        cancelPendingProgram();
+        // コンパイル中は前のプログラムで描き続け、完了したら差し替える
+        pendingProgram = { key: programKey, gp: gp, apply: apply || null };
+        pollPendingProgram();
+        return !pendingProgram;
+      }
+      if (isCustomStone && !parallelCompile) {
+        // 非同期コンパイルが使えない環境：クリック処理の中で
+        // コンパイルせず、UI（カスタムパネルと「描画を準備中」表示）を
+        // 先に描いてから同期コンパイルする。実機GPUでは統一
+        // プログラムなのでこの待ちは初回選択時のみ、ソフトウェア
+        // 描画では未コンパイルの組み合わせを選んだときだけ起きる。
+        // コンパイル済みの組み合わせへの変更は即座に応答する
+        cancelPendingProgram();
+        var pending = { key: programKey, gp: gp || null,
+                        apply: apply || null, timer: 0 };
+        pendingProgram = pending;
+        pending.timer = setTimeout(function () {
+          if (pendingProgram !== pending || destroyed) return;
+          pendingProgram = null;
+          try {
+            var built = pending.gp || buildProgram(true);
+            activateProgram(built);
+          } catch (err) {
+            console.error(err);
+            if (options.onError) options.onError(err);
+            return;
+          }
+          if (pending.apply) pending.apply();
+          if (options.onProgramChange) options.onProgramChange();
+        }, 30);
+        return false;
+      }
+      cancelPendingProgram();
+      if (!gp) gp = buildProgram(true);
+      activateProgram(gp);
+      if (apply) apply();
+      return true;
     }
 
     var prog2 = gl.createProgram();
@@ -2412,8 +3275,18 @@
     // 不透明・半透明の材質は形状が固定される（真珠だけ球体、他は
     // カボション）。カット指定は保持したまま、実際に描く形状だけを
     // 材質の固定形状へ寄せるので、別の石へ戻すと従来の形に戻る
+    // 実際に描く石定義。カスタムでは設定から組み立てた定義を返す
+    function effectiveStone() {
+      var stone = STONES[state.stone];
+      return stone.key === 'custom' ? state.customStone : stone;
+    }
     function effectiveCut() {
       var stone = STONES[state.stone];
+      if (stone.key === 'custom') {
+        for (var ci = 0; ci < CUTS.length; ci++) {
+          if (CUTS[ci].key === state.custom.shape) return CUTS[ci];
+        }
+      }
       var material = MATERIAL_TYPES[stone.materialType || 'faceted-transparent'];
       if (material && (material.geometry === 'cabochon'
                        || material.geometry === 'sphere')) {
@@ -2424,6 +3297,7 @@
       return CUTS[state.cut];
     }
     function uploadCut(cut) {
+      if (!prog) return;
       gl.useProgram(prog);
       gl.uniform1f(U.uShape,
         cut.shape === 'sphere' ? 2 : cut.shape === 'cabochon' ? 1 : 0);
@@ -2446,10 +3320,21 @@
     /* ---------- 状態と操作 ---------- */
     var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+    var initialCustom = normalizeCustom(options.custom || {}, defaultCustomConfig());
+    if (options.custom === undefined && options.cut !== undefined
+        && STONES[findIndex(STONES, options.stone, 10, '石種')].key === 'custom') {
+      initialCustom = normalizeCustom({ shape: CUTS[findIndex(CUTS, options.cut, 0, 'カット')].key },
+                                      initialCustom);
+    }
     var state = {
+      custom: initialCustom,
+      customStone: buildCustomStone(initialCustom),
       yaw: 0.35, pitch: 1.22, dist: 3.7,
       velYaw: 0, velPitch: 0,
-      playing: options.playing !== undefined ? !!options.playing : !reduceMotion,
+      // ソフトウェア描画では1フレームが重く、揺れ続けると操作への
+      // 応答まで止まるため、静止した状態から始める（「動かす」で再生可）
+      playing: options.playing !== undefined ? !!options.playing
+        : (!reduceMotion && !softwareGL),
       speed: numOr(options.speed, numOr(options.sway, 0.55)),
       dispersion: numOr(options.dispersion, numOr(options.fire, 2.6)),
       inclusion: numOr(options.inclusion, 1.0),
@@ -2462,6 +3347,9 @@
                                        : makeIndividual(0)
     };
 
+    if (STONES[state.stone].key === 'custom') {
+      state.cut = findIndex(CUTS, state.custom.shape, state.cut, 'カット');
+    }
     var HOME = { yaw: 0.35, pitch: 1.22, dist: 3.7 };
 
     /* 動き：回転し続けず、正面付近でゆっくり揺れて、ときどき大きく傾く。
@@ -2483,6 +3371,7 @@
     var pointers = new Map();
     var pinchDist = 0;
     function onPointerDown(e) {
+      dirty = true;
       canvas.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       state.dragging = true;
@@ -2493,6 +3382,7 @@
       }
     }
     function onPointerMove(e) {
+      dirty = true;
       if (!pointers.has(e.pointerId)) return;
       var prev = pointers.get(e.pointerId);
       var dx = e.clientX - prev.x, dy = e.clientY - prev.y;
@@ -2515,6 +3405,7 @@
       pinchDist = 0;
     }
     function onWheel(e) {
+      dirty = true;
       e.preventDefault();
       state.dist = clamp(state.dist * (1 + Math.sign(e.deltaY) * 0.07), 2.9, 5.4);
     }
@@ -2545,6 +3436,7 @@
     var envAnim = null; // {from, to, start} 照明の遷移中だけ持つ
     var envTime = 0;    // 光源の揺れ用。回転中だけ進み、一時停止で閃光も止まる
     function uploadEnv() {
+      if (!prog) return;
       gl.useProgram(prog);
       gl.uniform4fv(U.uSpecA, envParams.spectrum.slice(0, 4));
       gl.uniform4fv(U.uSpecB, envParams.spectrum.slice(4, 8));
@@ -2568,7 +3460,7 @@
         Math.cos(envTime * 0.057) * m * 0.5);
       gl.uniform3fv(U.uBgTop, envParams.bgTop);
       gl.uniform3fv(U.uBgBottom, envParams.bgBottom);
-      var halo = STONES[state.stone].halo;
+      var halo = effectiveStone().halo;
       gl.uniform3fv(U.uHalo, [
         halo[0] * envParams.haloTint[0] * 1.18,
         halo[1] * envParams.haloTint[1] * 1.18,
@@ -2580,14 +3472,14 @@
       gl.uniform3fv(U.uCausticTint, halo.map(function (v, i) {
         return Math.min(1.2, (0.28 + 0.72 * v / haloMax) * envParams.haloTint[i]);
       }));
-      var causticScale = STONES[state.stone].causticScale;
+      var causticScale = effectiveStone().causticScale;
       gl.uniform1f(U.uCausticStrength,
         envParams.intensity * (0.30 + 0.55 * envParams.strip)
         * (0.55 + 0.45 * envParams.shadow)
         * (causticScale === undefined ? 1.0 : causticScale));
       // 割れ面の反射に使う石の代表色：光源の分光に石の吸収（代表経路長）を
       // 掛けてRGBへ戻し、明るさをそろえる。照明の遷移にも追随する
-      var stone = STONES[state.stone];
+      var stone = effectiveStone();
       var tint = [0, 0, 0];
       for (var i = 0; i < 8; i++) {
         var absAvg = (stone.absAlong[i] + stone.absAcross[i]) * 0.5;
@@ -2603,11 +3495,33 @@
     }
 
     function uploadStone() {
+      if (!prog) return;
       gl.useProgram(prog);
-      var stone = STONES[state.stone];
+      var stone = effectiveStone();
+      var isCustom = stone.key === 'custom';
       gl.uniform1f(U.uMaterial,
         stone.shaderCode !== undefined ? stone.shaderCode
         : (MATERIAL_CODE[stone.materialType] || 0));
+      gl.uniform1f(U.uCustom, isCustom ? 1 : 0);
+      gl.uniform1f(U.uCustomBaseMaterial,
+        isCustom ? stone.baseShaderCode : 0);
+      var eff = isCustom ? state.custom.effects : [];
+      gl.uniform4f(U.uCustomEffectsA,
+        eff.indexOf('opal') >= 0 ? 1 : 0, eff.indexOf('band') >= 0 ? 1 : 0,
+        eff.indexOf('schiller') >= 0 ? 1 : 0, eff.indexOf('flash') >= 0 ? 1 : 0);
+      gl.uniform2f(U.uCustomEffectsB,
+        eff.indexOf('star') >= 0 ? 1 : 0, eff.indexOf('pearl') >= 0 ? 1 : 0);
+      gl.uniform1f(U.uCustomPattern, isCustom
+        ? customCatalogEntry(CUSTOM_PATTERNS, state.custom.pattern, '模様').code : 0);
+      var tintDef = isCustom
+        ? customCatalogEntry(CUSTOM_TINTS, state.custom.tint, '色味')
+        : CUSTOM_TINTS[0];
+      gl.uniform3fv(U.uCustomTint, tintDef.rgb);
+      // 透明ベースの色味は吸収曲線側で効かせ、二重に掛けない
+      gl.uniform1f(U.uCustomTintAmt,
+        isCustom && stone.baseMaterialType !== 'faceted-transparent'
+          ? tintDef.amt : 0);
+      gl.uniform1f(U.uCustomHue, isCustom ? state.custom.hue * Math.PI / 180 : 0);
       gl.uniform1f(U.uIor, stone.ior);
       gl.uniform1f(U.uDispersionBase, stone.dispersion);
       gl.uniform4fv(U.uAbsAlongA, stone.absAlong.slice(0, 4));
@@ -2630,9 +3544,25 @@
        （拡大表示のぼけと稜線のギザギザを避けるため） */
     var aspect = 1, tanHalf = 0.4, yOffset = 0.04;
     var lastResizeW = 0, lastResizeH = 0;
-    var renderScale = softwareGL ? 0.42 : 1.0;
-    var minRenderScale = softwareGL ? 0.32 : 0.55;
+    // ソフトウェア描画は1画素の計算が重く、フレームが数秒単位に
+    // なることがある。既存石は従来の解像度のまま、カスタム表示中
+    // だけ解像度を落として切り替えと描画の応答を優先する
+    // （実機GPUの解像度には影響しない）
+    var softwareScaleCustom = false;
+    var renderScale = softwareGL ? 0.26 : 1.0;
+    var minRenderScale = softwareGL ? 0.20 : 0.55;
+    function applySoftwareScale(isCustom) {
+      if (!softwareGL || softwareScaleCustom === isCustom) return;
+      softwareScaleCustom = isCustom;
+      renderScale = isCustom ? 0.15 : 0.26;
+      minRenderScale = isCustom ? 0.11 : 0.20;
+      scaleCeiling = 0;
+      resize();
+      holdAdaptation(700);
+      resetAdaptWindow();
+    }
     function resize() {
+      dirty = true;
       // 既定は canvas の表示サイズ基準。全画面表示のビューアでは
       // fitWindow で従来どおりウィンドウサイズ基準にする
       var w = options.fitWindow ? window.innerWidth
@@ -2701,12 +3631,34 @@
     var last = performance.now();
     var rafId = 0;
     var destroyed = false;
+    var lastDrawAt = 0; // ソフトウェア描画のフレーム間引き用
+    var dtAccum = 0;
     function frame(now) {
       if (destroyed) return;
       rafId = requestAnimationFrame(frame);
+      pollPendingProgram();
+      pollPrecompile();
+      if (!prog) { last = now; return; } // 初回コンパイル完了まで待つ
       var rawDt = now - last;
-      var dt = Math.min(rawDt / 1000, 0.05);
+      dtAccum += Math.min(rawDt / 1000, 0.05);
       last = now;
+      // ソフトウェア描画では描画回数を間引き、CPUを非同期コンパイル
+      // とUI応答へ回す（1フレームの計算自体が重いため、毎回描くと
+      // クリック処理がフレームの合間に入れなくなる）。切り替え先の
+      // コンパイル待ち中は描画を止めて前の石を表示し続け、事前
+      // コンパイル中はさらに強く間引く
+      if (softwareGL && pendingProgram && pendingProgram.gp) return;
+      // ソフトウェア描画で静止中は、変化があったときだけ描く。
+      // 毎フレーム描き続けるとメインスレッドが塞がり、クリックや
+      // パネル操作がフレームの合間に入れなくなる
+      if (softwareGL && !state.playing && !state.dragging
+          && !envAnim && !dirty) return;
+      var drawInterval = softwareGL && precompileProgram ? 450 : 90;
+      if (softwareGL && now - lastDrawAt < drawInterval) return;
+      dirty = false;
+      lastDrawAt = now;
+      var dt = dtAccum;
+      dtAccum = 0;
       if (now < adaptHoldUntil) {
         resetAdaptWindow();
       } else if (rawDt > 250) {
@@ -2822,15 +3774,34 @@
     /* ---------- 操作API ---------- */
     function getState() {
       var cut = effectiveCut();
+      var stone = effectiveStone();
       return {
         stone: STONES[state.stone].key, stoneIndex: state.stone,
+        isCustom: STONES[state.stone].key === 'custom',
+        custom: copyCustomConfig(state.custom),
+        baseStone: stone.key === 'custom' ? stone.baseKey : stone.key,
         cut: cut.key, cutIndex: CUTS.indexOf(cut), shape: cut.shape,
-        materialType: STONES[state.stone].materialType || 'faceted-transparent',
+        materialType: stone.materialType || 'faceted-transparent',
+        baseMaterialType: stone.key === 'custom'
+          ? stone.baseMaterialType : (stone.materialType || 'faceted-transparent'),
         lighting: PRESETS[state.preset].key, lightingIndex: state.preset,
         fire: state.dispersion, dispersion: state.dispersion,
         sway: state.speed, speed: state.speed,
         inclusion: state.inclusion,
         pedestal: state.pedestal, playing: state.playing,
+        compiling: !!pendingProgram,
+        customProgramReady: !!(function () {
+          var shapePolished = state.custom.shape === 'cabochon'
+            || state.custom.shape === 'sphere';
+          var cat = state.customStone.baseShaderCode > 0
+            ? (shapePolished ? 'Cp' : 'Cf') : (shapePolished ? 'B' : 'A');
+          var key = softwareGL
+            ? 'custom-' + cat + '-' + state.custom.pattern + '-'
+              + state.customStone.baseShaderCode + '-'
+              + state.custom.effects.slice().sort().join('.')
+            : 'custom-unified';
+          return gemPrograms[key] && gemPrograms[key].ready;
+        })(),
         individualId: state.individual.id,
         yaw: state.yaw, pitch: state.pitch, dist: state.dist,
         renderScale: renderScale
@@ -2839,24 +3810,62 @@
     var api = {
       getState: getState,
       setStone: function (keyOrIndex) {
+        dirty = true;
         var i = findIndex(STONES, keyOrIndex, state.stone, '石種');
         holdAdaptation(1500); // 初回コンパイルの一瞬の遅れで解像度を落とさない
         scaleCeiling = 0; // 石種で負荷が変わるので上限の記憶を捨てる
         state.stone = i;
-        useGemProgram(STONES[state.stone]);
-        uploadCut(effectiveCut());
-        uploadStone();
-        return STONES[state.stone];
+        applySoftwareScale(STONES[i].key === 'custom');
+        useGemProgram(effectiveStone(), function () {
+          uploadCut(effectiveCut());
+          uploadStone();
+        });
+        return effectiveStone();
       },
       setCut: function (keyOrIndex) {
+        dirty = true;
         state.cut = findIndex(CUTS, keyOrIndex, state.cut, 'カット');
-        // 不透明・半透明の石では指定を保持したまま固定形状で描く
-        uploadCut(effectiveCut());
+        if (STONES[state.stone].key === 'custom') {
+          state.custom = normalizeCustom({ shape: CUTS[state.cut].key }, state.custom);
+          state.customStone = buildCustomStone(state.custom);
+          // ソフトウェア描画では形状で描画経路のプログラムが変わるため、
+          // 形状変更でもプログラムを選び直す（実機GPUでは同一プログラム）
+          useGemProgram(effectiveStone(), function () {
+            uploadCut(effectiveCut());
+            uploadStone();
+          });
+          return effectiveCut();
+        }
+        // 不透明・半透明の石では指定を保持したまま固定形状で描く。
+        // コンパイル待ちの間は、完了時の差し替えで最新の設定が入る
+        if (!pendingProgram && prog) uploadCut(effectiveCut());
         return effectiveCut();
       },
+      // カスタム設定を渡してカスタム枠へ切り替える。指定しなかった項目は
+      // 現在の設定を保つ。例:
+      //   setCustom({ base: 'diamond', shape: 'round', effects: ['opal'] })
+      //   setCustom({ base: 'sapphire', effects: ['band'], pattern: 'silk' })
+      setCustom: function (partial) {
+        dirty = true;
+        holdAdaptation(1500);
+        scaleCeiling = 0;
+        state.custom = normalizeCustom(partial || {}, state.custom);
+        state.customStone = buildCustomStone(state.custom);
+        state.stone = findIndex(STONES, 'custom', state.stone, '石種');
+        state.cut = findIndex(CUTS, state.custom.shape, state.cut, 'カット');
+        applySoftwareScale(true);
+        useGemProgram(effectiveStone(), function () {
+          uploadCut(effectiveCut());
+          uploadStone();
+        });
+        return copyCustomConfig(state.custom);
+      },
+      getCustom: function () { return copyCustomConfig(state.custom); },
       setLighting: function (keyOrIndex, opts) {
+        dirty = true;
         state.preset = findIndex(PRESETS, keyOrIndex, state.preset, '照明');
-        if (opts && opts.immediate) {
+        // ソフトウェア描画では遷移アニメーションのフレームが重いため即時切替
+        if ((opts && opts.immediate) || softwareGL) {
           envAnim = null;
           envParams = cloneParams(PRESETS[state.preset]);
         } else {
@@ -2866,31 +3875,36 @@
         }
         return PRESETS[state.preset];
       },
-      setFire: function (v) { state.dispersion = numOr(v, state.dispersion); return state.dispersion; },
+      setFire: function (v) { dirty = true; state.dispersion = numOr(v, state.dispersion); return state.dispersion; },
       setInclusion: function (v) {
+        dirty = true;
         scaleCeiling = 0; // 内包物の量で負荷が変わるので上限の記憶を捨てる
         state.inclusion = numOr(v, state.inclusion);
         return state.inclusion;
       },
       setSway: function (v) { state.speed = numOr(v, state.speed); return state.speed; },
       setPedestal: function (on) {
+        dirty = true;
         state.pedestal = !!on;
         holdAdaptation(500); // 構図の変更による一瞬の遅れを数えない
         resize();
         return state.pedestal;
       },
-      setPlaying: function (on) { state.playing = !!on; return state.playing; },
-      togglePlaying: function () { state.playing = !state.playing; return state.playing; },
+      setPlaying: function (on) { dirty = true; state.playing = !!on; return state.playing; },
+      togglePlaying: function () { dirty = true; state.playing = !state.playing; return state.playing; },
       resetView: function () {
+        dirty = true;
         state.yaw = HOME.yaw; state.pitch = HOME.pitch; state.dist = HOME.dist;
         state.velYaw = state.velPitch = 0;
         motionPhase = 0;
       },
       newIndividual: function () {
+        dirty = true;
         state.individual = makeIndividual(state.individual.id);
         return state.individual.id;
       },
       setIndividual: function (id) {
+        dirty = true;
         state.individual = makeIndividualFromId(id);
         return state.individual.id;
       },
@@ -2911,15 +3925,58 @@
     api.setDispersion = api.setFire;
     api.setSpeed = api.setSway;
 
-    useGemProgram(STONES[state.stone]);
-    uploadCut(effectiveCut());
-    uploadStone();
+    applySoftwareScale(STONES[state.stone].key === 'custom');
+    var initialCompileStart = performance.now();
+    useGemProgram(effectiveStone(), function () {
+      uploadCut(effectiveCut());
+      uploadStone();
+    });
+    // レンダラー名がマスクされてソフトウェア描画と判定できない環境
+    // でも、初回コンパイルが極端に遅ければ遅い環境として扱い、
+    // 以降は低解像度・絞ったカスタムプログラム・描画間引きへ切り替える
+    if (!softwareGL && performance.now() - initialCompileStart > 1500) {
+      softwareGL = true;
+      if (options.playing === undefined) state.playing = false;
+      if (STONES[state.stone].key === 'custom') {
+        softwareScaleCustom = false;
+        applySoftwareScale(true);
+      } else {
+        renderScale = 0.26;
+        minRenderScale = 0.20;
+        resize();
+      }
+    }
+    // ソフトウェア描画の事前コンパイルは小さい画面でのみ行う
+    // （大きい画面では選んだときに非同期コンパイルする。複数ページを
+    // 同時に開いた環境で全ページがコンパイルし合うのを避けるため）
+    if (parallelCompile && STONES[state.stone].key !== 'custom'
+        && (!softwareGL || window.innerWidth <= 820)) {
+      // 初期表示が落ち着いたらカスタムのプログラムを事前に
+      // コンパイルしておく（ソフトウェア描画でも非同期なので
+      // 操作は止まらない）。ソフトウェア描画では既定の組み合わせと
+      // プリセット3種を順に、実機GPUでは統一プログラム1本だけ
+      // ソフトウェア描画では既定とプリセットの組み合わせを順に
+      // 事前コンパイルする。静止描画中はCPUが空くため、眺めている
+      // 間に用意が進み、選んだときにはコンパイル待ちが無くなる
+      var presetConfigs = softwareGL ? [
+        { base: 'diamond', shape: 'round', effects: ['opal'], pattern: 'none' },
+        { base: 'sapphire', shape: 'round', effects: ['band'], pattern: 'silk' },
+        { base: 'pearl', shape: 'sphere', effects: ['pearl', 'star'], pattern: 'none' },
+        { base: 'obsidian', shape: 'cabochon', effects: ['flash'], pattern: 'none' }
+      ] : [null];
+      precompileQueue = presetConfigs.map(function (cfg) {
+        return buildCustomStone(cfg
+          ? normalizeCustom(cfg, defaultCustomConfig())
+          : defaultCustomConfig());
+      });
+      precompileAt = performance.now() + 300;
+    }
     rafId = requestAnimationFrame(frame);
     return api;
   }
 
   var GemRenderer = {
-    version: '1.3.0',
+    version: '1.4.1',
     create: create,
     materialTypes: MATERIAL_TYPES,
     registerMaterialType: registerMaterialType,
@@ -2935,7 +3992,12 @@
     registerStone: registerStone,
     lightingPresets: PRESETS,
     inclusionRecipes: INCLUSION_RECIPES,
-    registerInclusionRecipe: registerInclusionRecipe
+    registerInclusionRecipe: registerInclusionRecipe,
+    // カスタム枠のカタログと既定設定
+    customEffects: CUSTOM_EFFECTS,
+    customPatterns: CUSTOM_PATTERNS,
+    customTints: CUSTOM_TINTS,
+    defaultCustom: defaultCustomConfig
   };
   root.GemRenderer = GemRenderer;
   if (typeof module !== 'undefined' && module.exports) module.exports = GemRenderer;

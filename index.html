@@ -158,6 +158,68 @@
     width: 16px; height: 16px; border-radius: 50%; background: #e9dcc0; border: 1px solid var(--accent);
   }
 
+  .custom-panel {
+    flex: 1 1 100%; order: -1;
+    max-height: min(44dvh, 440px); overflow-y: auto; overscroll-behavior: contain;
+    border: 1px solid rgba(201,168,106,.34);
+    border-color: color-mix(in srgb, var(--accent) 38%, transparent);
+    border-radius: 18px; padding: 12px 14px 13px;
+    background: rgba(7, 10, 17, .94);
+    box-shadow: 0 18px 50px rgba(0,0,0,.45);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    text-align: left;
+  }
+  .custom-panel[hidden] { display: none; }
+  .custom-head {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
+    margin-bottom: 10px;
+  }
+  .custom-head .custom-title {
+    font-family: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", serif;
+    font-size: 15px; letter-spacing: .14em; color: #f3eee1;
+  }
+  .custom-head .custom-note { font-size: 11px; color: #a79f8c; letter-spacing: .04em; }
+  .custom-presets { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+  .custom-presets .btn { padding: 6px 11px; min-height: 32px; font-size: 11.5px; }
+  .custom-grid {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px 18px; align-items: start;
+  }
+  .custom-field { min-width: 0; }
+  .custom-field .field-label {
+    display: block; font-size: 11px; letter-spacing: .16em;
+    color: #a79f8c; margin-bottom: 6px;
+  }
+  .custom-field select {
+    width: 100%; min-height: 38px; padding: 7px 10px; border-radius: 999px;
+    border: 1px solid rgba(201,168,106,.38);
+    border-color: color-mix(in srgb, var(--accent) 42%, transparent);
+    background: rgba(5, 7, 12, .85); color: #ece7db;
+    font: inherit; font-size: 13px; cursor: pointer;
+  }
+  .custom-field select:focus-visible, .chip:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 2px;
+  }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    appearance: none; border: 1px solid rgba(255,255,255,.14); border-radius: 999px;
+    background: rgba(255,255,255,.04); color: #cfc8b6;
+    font: inherit; font-size: 12px; letter-spacing: .04em;
+    padding: 7px 11px; min-height: 34px; cursor: pointer; white-space: nowrap;
+    touch-action: manipulation;
+  }
+  .chip[aria-pressed="true"] {
+    border-color: var(--accent); background: var(--accent-bg); color: #fff8ec;
+  }
+  .custom-slider { display: flex; align-items: center; gap: 8px; }
+  .custom-slider input[type="range"] { flex: 1 1 auto; width: auto; min-width: 70px; }
+  .custom-slider output {
+    font-size: 12px; color: #e6dfc9; min-width: 3.4em; text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .cut-sphere[hidden] { display: none; }
+
   #fallback {
     position: fixed; inset: 0; display: none; place-items: center; z-index: 5;
     padding: 24px; text-align: center; color: #cfc8b6; font-size: 14px; line-height: 1.9;
@@ -221,6 +283,15 @@
       font-size: 10.5px; min-height: 48px; padding: 7px 3px 6px; gap: 5px;
       word-break: keep-all;
     }
+    .custom-panel {
+      grid-column: 1 / -1; max-height: min(32dvh, 300px);
+      padding: 10px 11px 11px; border-radius: 16px;
+    }
+    .custom-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px 12px; }
+    .custom-field.wide { grid-column: 1 / -1; }
+    .custom-presets { margin-left: 0; }
+    .chip { padding: 6px 9px; min-height: 32px; font-size: 11.5px; }
+    .custom-field select { min-height: 36px; font-size: 12.5px; }
   }
 </style>
 </head>
@@ -236,10 +307,71 @@
   </div>
 </header>
 
-<div class="version">12月20日版2 ・ 全23種</div>
+<div class="version">12月20日版4 ・ 全23種＋カスタム</div>
 <div class="hint">ドラッグで傾ける<br>ホイール／ピンチで拡大</div>
 
 <div class="panel" role="group" aria-label="表示の調整">
+  <section class="custom-panel" id="customPanel" aria-label="カスタム石のパラメータ" hidden>
+    <div class="custom-head">
+      <span class="custom-title">カスタム石</span>
+      <span class="custom-note">ベース・形状・効果・模様を組み合わせます。下の「効果の強さ」「模様の量」も効きます</span>
+      <div class="custom-presets" role="group" aria-label="組み合わせの例">
+        <button class="btn" type="button" data-preset="diamond-opal">ダイヤ＋遊色</button>
+        <button class="btn" type="button" data-preset="sapphire-band">サファイア＋帯</button>
+        <button class="btn" type="button" data-preset="obsidian-flash">黒曜石＋閃光</button>
+        <button class="btn" type="button" data-preset="pearl-star">真珠＋星</button>
+      </div>
+    </div>
+    <div class="custom-grid">
+      <div class="custom-field">
+        <label class="field-label" for="customBase">ベース石</label>
+        <select id="customBase" aria-label="ベース石を選ぶ"></select>
+      </div>
+      <div class="custom-field wide">
+        <span class="field-label" id="customShapeLabel">形状</span>
+        <div class="chips" id="customShape" role="group" aria-labelledby="customShapeLabel">
+          <button class="chip" type="button" data-shape="round" aria-pressed="true">ラウンド</button>
+          <button class="chip" type="button" data-shape="emerald" aria-pressed="false">エメラルド</button>
+          <button class="chip" type="button" data-shape="princess" aria-pressed="false">プリンセス</button>
+          <button class="chip" type="button" data-shape="cabochon" aria-pressed="false">カボション</button>
+          <button class="chip" type="button" data-shape="sphere" aria-pressed="false">球体</button>
+        </div>
+      </div>
+      <div class="custom-field wide">
+        <span class="field-label" id="customEffectsLabel">光学効果（複数選べます）</span>
+        <div class="chips" id="customEffects" role="group" aria-labelledby="customEffectsLabel"></div>
+      </div>
+      <div class="custom-field wide">
+        <span class="field-label" id="customPatternLabel">模様・内包物</span>
+        <div class="chips" id="customPattern" role="group" aria-labelledby="customPatternLabel"></div>
+      </div>
+      <div class="custom-field">
+        <label class="field-label" for="customTint">色味</label>
+        <select id="customTint" aria-label="色味プリセットを選ぶ"></select>
+      </div>
+      <div class="custom-field">
+        <label class="field-label" for="customHue">色相</label>
+        <div class="custom-slider">
+          <input id="customHue" type="range" min="-180" max="180" step="1" value="0" />
+          <output id="customHueOut" for="customHue">0°</output>
+        </div>
+      </div>
+      <div class="custom-field">
+        <label class="field-label" for="customIor">屈折率</label>
+        <div class="custom-slider">
+          <input id="customIor" type="range" min="1.30" max="2.60" step="0.001" value="2.417" />
+          <output id="customIorOut" for="customIor">2.417</output>
+        </div>
+      </div>
+      <div class="custom-field">
+        <label class="field-label" for="customDispersion">分散</label>
+        <div class="custom-slider">
+          <input id="customDispersion" type="range" min="0" max="0.08" step="0.001" value="0.044" />
+          <output id="customDispersionOut" for="customDispersion">0.044</output>
+        </div>
+      </div>
+    </div>
+  </section>
   <div class="group cut">
     <span class="label">カット</span>
     <div class="seg" id="cutSeg">
@@ -247,6 +379,7 @@
       <button type="button" data-cut="emerald" aria-pressed="false" disabled>エメラルド</button>
       <button type="button" data-cut="princess" aria-pressed="false" disabled>プリンセス</button>
       <button type="button" data-cut="cabochon" aria-pressed="true">カボション</button>
+      <button type="button" data-cut="sphere" aria-pressed="false" class="cut-sphere" id="cutSphereBtn" hidden>球体</button>
     </div>
   </div>
   <div class="group stone-picker">
@@ -320,6 +453,10 @@
   viewer.setStone('jade');         // 半透明の緑
   viewer.setStone('obsidian');     // ガラス光沢
   viewer.setStone('pearl');        // 球体・虹色干渉（爪台座なし）
+  viewer.setCustom({ base: 'diamond', shape: 'round',
+                     effects: ['opal'], pattern: 'none' }); // ダイヤ＋遊色
+  viewer.setCustom({ base: 'sapphire', shape: 'round',
+                     effects: ['band'], pattern: 'silk' }); // サファイア＋帯
   viewer.setCut('princess');
   viewer.setCut('cabochon');   // 透明石の研磨ドーム
   viewer.setLighting('daylight');
@@ -344,6 +481,19 @@
      石種ごとに使い分けます。ファイアは
      遊色・シラー・閃光・星・帯・干渉などの強さ、内包物はパッチ・繊維・
      模様の量として効きます。石種は透明系11種と不透明・半透明系12種です。</p>
+  <p>これとは別に「カスタム」という枠があり、<strong>setCustom({...})</strong> で
+     ベース石（既存石の屈折率・分散・吸収曲線・地色の土台）、形状
+     （ラウンド／エメラルド／プリンセス／カボション／球体）、光学効果
+     （遊色パッチ・光の帯・シラー・閃光・スター・真珠干渉。複数同時可）、
+     模様・内包物（なし／雲／シルク／チューブ／マトリックス／縞／
+     パイライト粒／ピンポイント）、色味プリセットと色相、屈折率と分散を
+     組み合わせられます。透明ベースではファセット形状でも効果を層として
+     重ねられ、不透明ベースでも形状を自由に選べます。カスタムでは
+     ファイアが効果の強さ、内包物が模様の量として効きます。
+     現在の設定は getState().custom / getCustom() で取得できます。
+     カスタムは実機GPUでは組み合わせによらない単一プログラムで
+     描くため、ベース・効果・模様を切り替えても再コンパイルは
+     起きません（表示後に非同期で事前コンパイルされます）。</p>
   <div class="lib-actions">
     <a class="btn" href="assets/gem-renderer.js" download="gem-renderer.js">gem-renderer.js をダウンロード</a>
     <button class="btn" id="libraryCloseBtn" type="button">閉じる</button>
@@ -354,7 +504,7 @@
 
 <!-- 石種定義を含むライブラリは、古いキャッシュで追加石や新しい形状が
      出ない事故を避けるため、石種や形状を変えるたびにここの版クエリも上げる -->
-<script src="assets/gem-renderer.js?v=20261220-23stones"></script>
+<script src="assets/gem-renderer.js?v=20261220-custom-v4"></script>
 <script>
 (function () {
   'use strict';
@@ -366,10 +516,15 @@
   function init() {
   var canvas = document.getElementById('gl');
   var viewer = null;
+  var syncCaptionRef = null;
   try {
     viewer = GemRenderer.create(canvas, {
       stone: 'opal', cut: 'round', lighting: 'spot',
-      fire: 2.6, sway: 0.55, inclusion: 1.0, pedestal: true, fitWindow: true
+      fire: 2.6, sway: 0.55, inclusion: 1.0, pedestal: true, fitWindow: true,
+      // 非同期コンパイル完了時にキャプションの「描画を準備中」を消す。
+      // ポーリングでDOMを書き換え続けると画面の安定待ちを妨げるため
+      // 完了通知で1回だけ更新する
+      onProgramChange: function () { if (syncCaptionRef) syncCaptionRef(); }
     });
   } catch (err) {
     console.error(err);
@@ -384,8 +539,64 @@
 
   var stoneMenu = document.getElementById('stoneMenu');
   var stoneToggle = document.getElementById('stoneToggle');
+  var customPanel = document.getElementById('customPanel');
+  function labelOf(list, key) {
+    for (var i = 0; i < list.length; i++) if (list[i].key === key) return list[i].label;
+    return key;
+  }
+  function baseStone(key) {
+    return GemRenderer.stones.filter(function (st) { return st.key === key; })[0];
+  }
+  function syncCustomUI() {
+    var cfg = viewer.getState().custom;
+    document.getElementById('customBase').value = cfg.base;
+    document.querySelectorAll('#customShape button').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(b.dataset.shape === cfg.shape));
+    });
+    document.querySelectorAll('#customEffects button').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(
+        b.dataset.effect === 'none' ? cfg.effects.length === 0
+                                    : cfg.effects.indexOf(b.dataset.effect) >= 0));
+    });
+    document.querySelectorAll('#customPattern button').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(b.dataset.pattern === cfg.pattern));
+    });
+    document.getElementById('customTint').value = cfg.tint;
+    document.getElementById('customHue').value = cfg.hue;
+    document.getElementById('customHueOut').textContent = Math.round(cfg.hue) + '°';
+    document.getElementById('customIor').value = cfg.ior;
+    document.getElementById('customIorOut').textContent = cfg.ior.toFixed(3);
+    document.getElementById('customDispersion').value = cfg.dispersion;
+    document.getElementById('customDispersionOut').textContent = cfg.dispersion.toFixed(3);
+  }
   function syncCaption() {
+    var state = viewer.getState();
     var stone = currentStone(), cut = currentCut();
+    var isCustom = state.isCustom;
+    customPanel.hidden = !isCustom;
+    document.getElementById('cutSphereBtn').hidden = !isCustom;
+    if (isCustom) {
+      var cfg = state.custom;
+      var base = baseStone(cfg.base);
+      var effectLabels = cfg.effects.map(function (k) {
+        return labelOf(GemRenderer.customEffects, k);
+      });
+      stone = {
+        key: 'custom', title: 'カスタム', short: 'カスタム',
+        accent: base.accent, accentBg: base.accentBg,
+        dot: base.dot, dotGradient: base.dotGradient,
+        formNote: base.short + 'の土台',
+        fireLabel: '効果の強さ', inclLabel: '模様の量',
+        materialType: 'custom',
+        specMain: 'ベース ' + base.title + ' ／ 屈折率 ' + cfg.ior.toFixed(3)
+          + ' ／ 分散 ' + cfg.dispersion.toFixed(3),
+        specNote: (effectLabels.length ? effectLabels.join('＋') : '効果なし')
+          + ' ・ 模様 ' + labelOf(GemRenderer.customPatterns, cfg.pattern)
+          + ' ・ 色味 ' + labelOf(GemRenderer.customTints, cfg.tint)
+          + (cfg.hue ? ' ・ 色相 ' + Math.round(cfg.hue) + '°' : '')
+      };
+      syncCustomUI();
+    }
     document.body.dataset.stone = stone.key;
     document.documentElement.style.setProperty('--accent', stone.accent);
     document.documentElement.style.setProperty('--accent-bg', stone.accentBg);
@@ -396,7 +607,8 @@
       : cut.name + ' ・ ' + cut.planes.length + '面';
     document.getElementById('stoneSpecMain').textContent = stone.specMain;
     document.getElementById('stoneSpecNote').textContent =
-      stone.specNote + ' ・ 個体 No.' + viewer.getState().individualId;
+      stone.specNote + ' ・ 個体 No.' + state.individualId
+      + (state.compiling ? ' ・ 描画を準備中…' : '');
     document.getElementById('stoneToggleLabel').textContent = stone.short;
     document.getElementById('stoneDot').style.background = stone.dotGradient || stone.dot;
     stoneToggle.setAttribute('aria-label', '石種を選ぶ。現在は' + stone.title);
@@ -405,7 +617,8 @@
     });
     // 不透明・半透明の石は形状固定（真珠は球体、他はカボション）なので、
     // 現在の固定形状以外のカットは選べない。真珠では全ボタンが無効になる
-    var opaque = stone.materialType && stone.materialType !== 'faceted-transparent';
+    var opaque = stone.materialType && stone.materialType !== 'faceted-transparent'
+      && stone.materialType !== 'custom';
     document.querySelectorAll('#cutSeg button').forEach(function (b) {
       b.setAttribute('aria-pressed', String(b.dataset.cut === cut.key));
       b.disabled = opaque && b.dataset.cut !== cut.key;
@@ -419,15 +632,19 @@
     canvas.setAttribute('aria-label',
       '揺れる' + cut.name + 'の' + stone.title + '。ドラッグで傾けられます');
   }
+  syncCaptionRef = syncCaption;
   // 石種は透明系と不透明・半透明系に分けて並べ、増えても選びやすくする
   [{ key: 'transparent', label: '透明系' },
-   { key: 'opaque', label: '不透明・半透明系' }].forEach(function (group) {
+   { key: 'opaque', label: '不透明・半透明系' },
+   { key: 'custom', label: 'カスタム' }].forEach(function (group) {
     var stonesInGroup = GemRenderer.stones.filter(function (stone) {
       return (stone.group || 'transparent') === group.key;
     });
     var heading = document.createElement('div');
     heading.className = 'stone-group-label';
-    heading.textContent = group.label + '（' + stonesInGroup.length + '種）';
+    heading.textContent = group.key === 'custom'
+      ? 'カスタム（パラメータの組み合わせ）'
+      : group.label + '（' + stonesInGroup.length + '種）';
     stoneMenu.appendChild(heading);
     stonesInGroup.forEach(function (stone) {
     var btn = document.createElement('button');
@@ -471,6 +688,101 @@
     if (e.key === 'Escape' && !stoneMenu.hidden) {
       setStoneMenuOpen(false);
       stoneToggle.focus();
+    }
+  });
+
+  /* カスタム石のパラメータUI。選択肢はライブラリのカタログから作る */
+  (function buildCustomUI() {
+    var baseSelect = document.getElementById('customBase');
+    [{ key: 'transparent', label: '透明系' },
+     { key: 'opaque', label: '不透明・半透明系' }].forEach(function (group) {
+      var og = document.createElement('optgroup');
+      og.label = group.label;
+      GemRenderer.stones.filter(function (st) {
+        return (st.group || 'transparent') === group.key;
+      }).forEach(function (st) {
+        var opt = document.createElement('option');
+        opt.value = st.key;
+        opt.textContent = st.title;
+        og.appendChild(opt);
+      });
+      baseSelect.appendChild(og);
+    });
+    var tintSelect = document.getElementById('customTint');
+    GemRenderer.customTints.forEach(function (t) {
+      var opt = document.createElement('option');
+      opt.value = t.key;
+      opt.textContent = t.label;
+      tintSelect.appendChild(opt);
+    });
+    var effectsBox = document.getElementById('customEffects');
+    [{ key: 'none', label: 'なし' }].concat(GemRenderer.customEffects)
+      .forEach(function (ef) {
+        var b = document.createElement('button');
+        b.type = 'button'; b.className = 'chip';
+        b.dataset.effect = ef.key; b.textContent = ef.label;
+        b.setAttribute('aria-pressed', 'false');
+        effectsBox.appendChild(b);
+      });
+    var patternBox = document.getElementById('customPattern');
+    GemRenderer.customPatterns.forEach(function (pt) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'chip';
+      b.dataset.pattern = pt.key; b.textContent = pt.label;
+      b.setAttribute('aria-pressed', 'false');
+      patternBox.appendChild(b);
+    });
+  })();
+  function applyCustom(partial) {
+    viewer.setCustom(partial);
+    syncCaption();
+  }
+  document.getElementById('customBase').addEventListener('change', function (e) {
+    applyCustom({ base: e.target.value });
+  });
+  document.getElementById('customShape').addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-shape]');
+    if (btn) applyCustom({ shape: btn.dataset.shape });
+  });
+  document.getElementById('customEffects').addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-effect]');
+    if (!btn) return;
+    if (btn.dataset.effect === 'none') { applyCustom({ effects: [] }); return; }
+    var effects = viewer.getState().custom.effects.slice();
+    var i = effects.indexOf(btn.dataset.effect);
+    if (i >= 0) effects.splice(i, 1); else effects.push(btn.dataset.effect);
+    applyCustom({ effects: effects });
+  });
+  document.getElementById('customPattern').addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-pattern]');
+    if (btn) applyCustom({ pattern: btn.dataset.pattern });
+  });
+  document.getElementById('customTint').addEventListener('change', function (e) {
+    applyCustom({ tint: e.target.value });
+  });
+  document.getElementById('customHue').addEventListener('input', function (e) {
+    applyCustom({ hue: parseFloat(e.target.value) });
+  });
+  document.getElementById('customIor').addEventListener('input', function (e) {
+    applyCustom({ ior: parseFloat(e.target.value) });
+  });
+  document.getElementById('customDispersion').addEventListener('input', function (e) {
+    applyCustom({ dispersion: parseFloat(e.target.value) });
+  });
+  var CUSTOM_PRESETS = {
+    'diamond-opal': { base: 'diamond', shape: 'round', effects: ['opal'],
+      pattern: 'none', tint: 'none', hue: 0 },
+    'sapphire-band': { base: 'sapphire', shape: 'round', effects: ['band'],
+      pattern: 'silk', tint: 'none', hue: 0 },
+    'obsidian-flash': { base: 'obsidian', shape: 'cabochon', effects: ['flash'],
+      pattern: 'none', tint: 'none', hue: 0 },
+    'pearl-star': { base: 'pearl', shape: 'sphere', effects: ['pearl', 'star'],
+      pattern: 'none', tint: 'none', hue: 0 }
+  };
+  customPanel.querySelector('.custom-presets').addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-preset]');
+    if (btn && CUSTOM_PRESETS[btn.dataset.preset]) {
+      applyCustom(CUSTOM_PRESETS[btn.dataset.preset]);
     }
   });
 

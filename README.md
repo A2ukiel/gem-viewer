@@ -6,6 +6,7 @@
 - ラウンド／エメラルド／プリンセス／カボションの4カット（真珠は球体）
 - 照明プリセット、個体シード、内包物・光学効果の強さ調整、台座表示
 - 描画処理は単一ファイルのライブラリ `assets/gem-renderer.js`（GemRenderer）に分離
+- 「カスタム」枠では、ベース石・形状・光学効果・模様・色味・色相・屈折率・分散を組み合わせて石を作れる
 
 ## 使い方
 
@@ -29,6 +30,7 @@ python3 -m http.server 8000
   });
   viewer.setStone('opal');
   viewer.setCut('cabochon');
+  viewer.setCustom({ base: 'diamond', shape: 'round', effects: ['play-of-color'] });
 </script>
 ```
 
