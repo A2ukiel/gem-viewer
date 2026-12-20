@@ -1,9 +1,9 @@
 /*
  * カスタム枠のカタログ・設定正規化・石定義ビルダー
  */
-import { STONES, MATERIAL_TYPES, MATERIAL_CODE } from './stones.js?v=20261220-v9';
-import { CUTS } from './cuts.js?v=20261220-v9';
-import { numOr } from './utils.js?v=20261220-v9';
+import { STONES, MATERIAL_TYPES, MATERIAL_CODE } from './stones.js?v=20261220-v10';
+import { CUTS } from './cuts.js?v=20261220-v10';
+import { numOr } from './utils.js?v=20261220-v10';
 
 /* ---------- カスタム枠のカタログと設定 ---------- */
 var CUSTOM_EFFECTS = [
@@ -55,10 +55,17 @@ function baseStoneOf(key) {
   }
   throw new Error('未知のベース石です: ' + key);
 }
+var CUSTOM_CORES = [
+  { key: 'none', label: 'なし', color: [1.0, 1.0, 1.0] },
+  { key: 'pulse', label: '脈動コア', color: [0.32, 0.88, 1.00] },
+  { key: 'flame', label: '封炎', color: [1.00, 0.60, 0.18] },
+  { key: 'metal', label: '液体金属', color: [0.88, 0.93, 1.00] }
+];
+
 function defaultCustomConfig() {
   var base = baseStoneOf('diamond');
   return { base: 'diamond', shape: 'round', effects: ['opal'],
-           pattern: 'none', tint: 'none', hue: 0,
+           pattern: 'none', core: 'none', tint: 'none', hue: 0,
            ior: base.ior, dispersion: base.dispersion };
 }
 // 設定の正規化。partial の指定だけを prev へ重ねる。ベース石を変えて
@@ -67,7 +74,8 @@ function normalizeCustom(partial, prev) {
   var input = partial || {};
   var cfg = {
     base: prev.base, shape: prev.shape, effects: prev.effects.slice(),
-    pattern: prev.pattern, tint: prev.tint, hue: prev.hue,
+    pattern: prev.pattern, core: prev.core || 'none',
+    tint: prev.tint, hue: prev.hue,
     ior: prev.ior, dispersion: prev.dispersion
   };
   var baseKey = input.base !== undefined ? input.base
@@ -101,6 +109,9 @@ function normalizeCustom(partial, prev) {
   if (input.pattern !== undefined) {
     cfg.pattern = customCatalogEntry(CUSTOM_PATTERNS, input.pattern, '模様').key;
   }
+  if (input.core !== undefined) {
+    cfg.core = customCatalogEntry(CUSTOM_CORES, input.core, '内部コア').key;
+  }
   var tintKey = input.tint !== undefined ? input.tint
     : input.colorPreset !== undefined ? input.colorPreset : undefined;
   if (tintKey !== undefined) {
@@ -121,7 +132,8 @@ function normalizeCustom(partial, prev) {
 }
 function copyCustomConfig(cfg) {
   return { base: cfg.base, shape: cfg.shape, effects: cfg.effects.slice(),
-           pattern: cfg.pattern, tint: cfg.tint, hue: cfg.hue,
+           pattern: cfg.pattern, core: cfg.core || 'none',
+           tint: cfg.tint, hue: cfg.hue,
            ior: cfg.ior, dispersion: cfg.dispersion };
 }
 // 設定から描画用の石定義を組み立てる。ベース石の土台（吸収曲線・蛍光・
@@ -135,10 +147,17 @@ function buildCustomStone(cfg) {
     return abs.map(function (v, i) { return v * 0.12 + tint.abs[i] * 0.88; });
   }
   var faceted = cfg.shape !== 'cabochon' && cfg.shape !== 'sphere';
+  var coreKey = cfg.core || 'none';
+  var coreEntry = customCatalogEntry(CUSTOM_CORES, coreKey, '内部コア');
   return {
     key: 'custom', materialType: 'custom', shaderCode: 20, group: 'custom',
     baseKey: base.key, baseMaterialType: base.materialType,
     baseShaderCode: base.shaderCode, custom: copyCustomConfig(cfg),
+    fantasyCore: coreKey === 'none' ? undefined : coreKey,
+    coreColor: tint.rgb && cfg.tint !== 'none'
+      ? tint.rgb.map(function (v, i) { return v * 0.65 + coreEntry.color[i] * 0.35; })
+      : coreEntry.color.slice(),
+    coreStrength: coreKey === 'none' ? 0 : 1.0,
     title: 'カスタム', short: 'カスタム',
     accent: base.accent, accentBg: base.accentBg,
     dot: base.dot, dotGradient: base.dotGradient,
@@ -161,6 +180,7 @@ function buildCustomStone(cfg) {
 export {
   CUSTOM_EFFECTS,
   CUSTOM_PATTERNS,
+  CUSTOM_CORES,
   CUSTOM_TINTS,
   customCatalogEntry,
   baseStoneOf,

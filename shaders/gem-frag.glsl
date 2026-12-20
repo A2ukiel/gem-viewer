@@ -60,6 +60,9 @@ uniform float uMaxBounces;
 uniform float uHighDisp;
 uniform float uHyperReal;
 uniform vec3 uKickerDir;
+uniform float uTime;
+uniform float uCoreStrength;
+uniform vec3 uCoreColor;
 
 vec3 rotX(vec3 v, float a){ float c=cos(a), s=sin(a);
   return vec3(v.x, c*v.y - s*v.z, s*v.y + c*v.z); }
@@ -484,6 +487,8 @@ float fresnelDense(float cosI, float n){
   float rp = (n * cosT - cosI) / (n * cosT + cosI);
   return 0.5 * (rs * rs + rp * rp); }
 
+__FANTASY_CORES__
+
 // 1色分の光線追跡：表面反射＋屈折入射＋内部全反射の繰り返し＋出口屈折。
 // 戻り値はRGBで、表面反射は光源の色味そのまま、内部を通った光は波長評価で色が付く
 #ifdef SW_POLISHED_ONLY
@@ -543,6 +548,13 @@ vec3 traceChannel(vec3 ro, vec3 rd, vec4 entry, float ior, int chan){
     path += ex.x;
     float axis = abs(d.y); axis *= axis;
     if(chan == 1){
+      vec4 fc = evalFantasyCore(pos, d, ex.x, ior, b);
+      if(fc.a > 0.001){
+        total += weight * fc.rgb * fc.a;
+        weight *= (1.0 - fc.a);
+      } else if(dot(fc.rgb, fc.rgb) > 0.0){
+        total += weight * fc.rgb;
+      }
       // 緑の経路で内部区間を6点サンプルし、色素濃度と内包物を積分する。
       // サンプル数を増やすことで、経路が少しずれたときの積分の
       // ばらつき（粒状感）を抑える。
@@ -946,8 +958,14 @@ vec3 cabChannel(vec3 ro, vec3 rd, vec4 entry, float ior, int chan){
   float scatAmt = 1.0 - exp(-tauScat / (1.0 + tauScat * 0.50));
   vec3 spec = spectralColor(pathAlong, pathAcross, chan);
   vec3 specShort = spectralColor(pathAlong * 0.30, pathAcross * 0.30, chan);
-  return wgt * (e * spec * att
+  vec3 cabOut = wgt * (e * spec * att
        + uScatterGain * scatAmt * (0.20 + 0.45 * min(e, 1.6)) * specShort * uScatterTint);
+  if(chan == 1){
+    vec4 fc = evalFantasyCore(p, d, t, ior, 0);
+    if(fc.a > 0.001) cabOut = mix(cabOut, fc.rgb, fc.a);
+    else cabOut += fc.rgb;
+  }
+  return cabOut;
 }
 #endif
 // 模様のある不透明石の共通部品：歪ませたリッジノイズによる脈・マトリックスと、

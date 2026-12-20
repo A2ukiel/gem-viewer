@@ -10,7 +10,9 @@ export const SHADER_FILES = {
   envFrag: 'env.frag.glsl',
   gemFrag: 'gem-frag.glsl',
   customLayers: 'custom-layers.glsl',
-  customLayersStub: 'custom-layers-stub.glsl'
+  customLayersStub: 'custom-layers-stub.glsl',
+  fantasyCores: 'fantasy-cores.glsl',
+  fantasyCoresStub: 'fantasy-cores-stub.glsl'
 };
 
 let cachedShaders = null;
@@ -66,6 +68,7 @@ export function buildGemFragmentSource({
   shaders,
   recipe,
   isCustomStone,
+  hasFantasyCore,
   softwareGL,
   defines
 }) {
@@ -75,6 +78,10 @@ export function buildGemFragmentSource({
     .replace(
       '__CUSTOM_LAYERS__',
       isCustomStone ? shaders.customLayers : shaders.customLayersStub
+    )
+    .replace(
+      '__FANTASY_CORES__',
+      hasFantasyCore ? shaders.fantasyCores : shaders.fantasyCoresStub
     )
     .replace(
       'precision highp float;',

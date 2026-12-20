@@ -539,7 +539,7 @@
   <div><span class="compare-label-badge" id="compareBadgeA">A: オパール</span></div>
   <div><span class="compare-label-badge" id="compareBadgeB">B: ルビー</span></div>
 </div>
-<div class="version">12月20日版9 ・ 読込修正＋高速化＋進捗バー</div>
+<div class="version">12月20日版10 ・ ファンタジー内部コア3種</div>
 <div class="hint">ドラッグ／矢印・WASDでX・Y回転（Shift+ドラッグ／Q・EでZ回転）<br>ホイール／＋−で拡大・ダブルクリック／Rでリセット<br>Spaceで停止・[ ]で石種・1–4でカット・Lで照明</div>
 
 <div class="panel" role="group" aria-label="表示の調整">
@@ -576,6 +576,10 @@
       <div class="custom-field wide">
         <span class="field-label" id="customEffectsLabel">光学効果（複数選べます）</span>
         <div class="chips" id="customEffects" role="group" aria-labelledby="customEffectsLabel"></div>
+      </div>
+      <div class="custom-field wide">
+        <span class="field-label" id="customCoreLabel">内部コア（ファンタジー）</span>
+        <div class="chips" id="customCore" role="group" aria-labelledby="customCoreLabel"></div>
       </div>
       <div class="custom-field wide">
         <span class="field-label" id="customPatternLabel">模様・内包物</span>
@@ -774,8 +778,8 @@
 
 <!-- ES Modules 構成（src/ + shaders/）。ビルド不要で GitHub Pages 上で直接動作 -->
 <script type="module">
-import { GemRenderer } from './src/index.js?v=20261220-v9';
-import { createGemLoading } from './src/loading.js?v=20261220-v9';
+import { GemRenderer } from './src/index.js?v=20261220-v10';
+import { createGemLoading } from './src/loading.js?v=20261220-v10';
 
 (function () {
   'use strict';
@@ -814,7 +818,7 @@ import { createGemLoading } from './src/loading.js?v=20261220-v9';
       stone: 'opal', cut: 'round', lighting: 'spot',
       fire: 2.6, sway: 0.55, inclusion: 1.0, pedestal: false, fitWindow: true,
       asyncInit: true,
-      shaderVersion: '20261220-v9',
+      shaderVersion: '20261220-v10',
       onShaderProgress: function (p) {
         var scaled = Math.round((p.pct || 0) * 0.30);
         GemLoading.update({
@@ -912,6 +916,9 @@ import { createGemLoading } from './src/loading.js?v=20261220-v9';
     });
     document.querySelectorAll('#customPattern button').forEach(function (b) {
       b.setAttribute('aria-pressed', String(b.dataset.pattern === cfg.pattern));
+    });
+    document.querySelectorAll('#customCore button').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(b.dataset.core === (cfg.core || 'none')));
     });
     document.getElementById('customTint').value = cfg.tint;
     document.getElementById('customHue').value = cfg.hue;
@@ -1089,9 +1096,10 @@ import { createGemLoading } from './src/loading.js?v=20261220-v9';
     if (uiMode === 'compare') syncCompareUI();
   }
   syncCaptionRef = syncCaption;
-  // 石種は透明系と不透明・半透明系に分けて並べ、増えても選びやすくする
+  // 石種は透明系・不透明系・ファンタジー・カスタムに分けて並べる
   [{ key: 'transparent', label: '透明系' },
    { key: 'opaque', label: '不透明・半透明系' },
+   { key: 'fantasy', label: 'ファンタジー' },
    { key: 'custom', label: 'カスタム' }].forEach(function (group) {
     var stonesInGroup = GemRenderer.stones.filter(function (stone) {
       return (stone.group || 'transparent') === group.key;
@@ -1384,6 +1392,14 @@ import { createGemLoading } from './src/loading.js?v=20261220-v9';
       b.setAttribute('aria-pressed', 'false');
       patternBox.appendChild(b);
     });
+    var coreBox = document.getElementById('customCore');
+    (GemRenderer.customCores || []).forEach(function (cr) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'chip';
+      b.dataset.core = cr.key; b.textContent = cr.label;
+      b.setAttribute('aria-pressed', 'false');
+      coreBox.appendChild(b);
+    });
   })();
   function updateDraft(patch, isNumericLive) {
     Object.keys(patch).forEach(function (k) { customDraft[k] = patch[k]; });
@@ -1463,6 +1479,10 @@ import { createGemLoading } from './src/loading.js?v=20261220-v9';
     var btn = e.target.closest('button[data-pattern]');
     if (btn) updateDraft({ pattern: btn.dataset.pattern }, false);
   });
+  document.getElementById('customCore').addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-core]');
+    if (btn) updateDraft({ core: btn.dataset.core }, false);
+  });
   document.getElementById('customTint').addEventListener('change', function (e) {
     updateDraft({ tint: e.target.value }, true);
   });
@@ -1538,7 +1558,10 @@ import { createGemLoading } from './src/loading.js?v=20261220-v9';
       out.textContent = prefix + v.toFixed(2).replace(/0$/, '');
     });
   }
-  bindSlider('dispersion', 'dispersionOut', '×', function (v) { viewer.setFire(v); });
+  bindSlider('dispersion', 'dispersionOut', '×', function (v) {
+    viewer.setFire(v);
+    if (viewer.getState().isCustom) viewer.updateCustomParams({});
+  });
   bindSlider('speed', 'speedOut', '', function (v) { viewer.setSway(v); });
   bindSlider('inclusion', 'inclusionOut', '×', function (v) { viewer.setInclusion(v); });
 

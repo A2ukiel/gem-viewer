@@ -3,10 +3,10 @@
  * 各石種パラメータ・カット・照明・シェーダー・環境マップ・操作は
  * それぞれ独立したモジュールから受け取る。
  */
-import { CUTS, planeDataOf } from './cuts.js?v=20261220-v9';
-import { STONES, MATERIAL_TYPES, MATERIAL_CODE } from './stones.js?v=20261220-v9';
-import { INCLUSION_RECIPES, TRANSPARENT_UNIFIED_INDEX, TRANSPARENT_UNIFIED_RECIPE } from './inclusions.js?v=20261220-v9';
-import { SPECTRAL_RGB, PRESETS, BACKGROUNDS, cloneParams, lerpParams } from './lighting.js?v=20261220-v9';
+import { CUTS, planeDataOf } from './cuts.js?v=20261220-v10';
+import { STONES, MATERIAL_TYPES, MATERIAL_CODE } from './stones.js?v=20261220-v10';
+import { INCLUSION_RECIPES, TRANSPARENT_UNIFIED_INDEX, TRANSPARENT_UNIFIED_RECIPE } from './inclusions.js?v=20261220-v10';
+import { SPECTRAL_RGB, PRESETS, BACKGROUNDS, cloneParams, lerpParams } from './lighting.js?v=20261220-v10';
 import {
   CUSTOM_EFFECTS,
   CUSTOM_PATTERNS,
@@ -16,12 +16,12 @@ import {
   normalizeCustom,
   copyCustomConfig,
   buildCustomStone
-} from './custom.js?v=20261220-v9';
-import { makeIndividual, makeIndividualFromId } from './individual.js?v=20261220-v9';
-import { clamp, numOr, findIndex } from './utils.js?v=20261220-v9';
-import { buildGemFragmentSource } from './shader-loader.js?v=20261220-v9';
-import { createEnvMap } from './env-map.js?v=20261220-v9';
-import { attachControls } from './controls.js?v=20261220-v9';
+} from './custom.js?v=20261220-v10';
+import { makeIndividual, makeIndividualFromId } from './individual.js?v=20261220-v10';
+import { clamp, numOr, findIndex } from './utils.js?v=20261220-v10';
+import { buildGemFragmentSource } from './shader-loader.js?v=20261220-v10';
+import { createEnvMap } from './env-map.js?v=20261220-v10';
+import { attachControls } from './controls.js?v=20261220-v10';
 
 const UNIFORM_NAMES = [
   'uPlanes[0]', 'uRot', 'uAspect', 'uTanHalf', 'uYOffset', 'uDist', 'uDispersion',
@@ -35,7 +35,8 @@ const UNIFORM_NAMES = [
   'uMaterial', 'uShape',
   'uCustom', 'uCustomBaseMaterial', 'uCustomEffectsA', 'uCustomEffectsB',
   'uCustomPattern', 'uCustomTint', 'uCustomTintAmt', 'uCustomHue', 'uEnvTex',
-  'uHyperReal', 'uKickerDir', 'uInclType', 'uBgMode', 'uMaxBounces', 'uHighDisp', 'uPlaneCount'
+  'uHyperReal', 'uKickerDir', 'uInclType', 'uBgMode', 'uMaxBounces', 'uHighDisp', 'uPlaneCount',
+  'uTime', 'uCoreStrength', 'uCoreColor'
 ];
 
 const HOME = { yaw: 0.35, pitch: 1.22, roll: 0, dist: 3.7 };
@@ -257,6 +258,7 @@ export function createEngine(canvas, opts, shaders) {
 
   function canUnifyTransparent(stone) {
     return !softwareGL
+      && !stone.fantasyCore
       && stone.materialType === 'faceted-transparent'
       && TRANSPARENT_UNIFIED_INDEX[stone.inclusion || stone.key] !== undefined;
   }
@@ -265,6 +267,9 @@ export function createEngine(canvas, opts, shaders) {
     const isCustomStone = stone.materialType === 'custom';
     const customCfg = isCustomStone && stone.custom ? stone.custom : defaultCustomConfig();
     if (!isCustomStone) {
+      if (stone.fantasyCore) {
+        return 'fantasy-' + stone.fantasyCore;
+      }
       if (canUnifyTransparent(stone)) {
         return 'transparent-unified';
       }
@@ -276,8 +281,9 @@ export function createEngine(canvas, opts, shaders) {
     const shapePolished = customCfg.shape === 'cabochon' || customCfg.shape === 'sphere';
     const cat = stone.baseShaderCode > 0
       ? (shapePolished ? 'Cp' : 'Cf') : (shapePolished ? 'B' : 'A');
+    const coreTag = stone.fantasyCore ? ('-fc_' + stone.fantasyCore) : '';
     return 'custom-' + cat + '-' + customCfg.pattern + '-'
-      + stone.baseShaderCode + '-' + customCfg.effects.slice().sort().join('.');
+      + stone.baseShaderCode + '-' + customCfg.effects.slice().sort().join('.') + coreTag;
   }
 
   function pollPendingProgram() {
@@ -363,6 +369,9 @@ export function createEngine(canvas, opts, shaders) {
         if (envMap.isFloat) defines += '#define ENV_HDR_FLOAT\n';
       }
       if (hdrOutEnabled) defines += '#define HDR_OUT\n';
+      if (stone.fantasyCore) {
+        defines += `#define FANTASY_${stone.fantasyCore.toUpperCase()}\n`;
+      }
       if (isCustomStone) {
         // 選んだベース・形状・模様・効果だけをコンパイルしてカスタムの生成を軽量化する。
         // 実機GPUではフル品質の環境マップ／マイクロベベルを維持する
@@ -394,6 +403,7 @@ export function createEngine(canvas, opts, shaders) {
         shaders,
         recipe,
         isCustomStone,
+        hasFantasyCore: !!stone.fantasyCore,
         softwareGL,
         defines
       });
@@ -667,6 +677,10 @@ export function createEngine(canvas, opts, shaders) {
     gl.uniform1f(U.uDesat, stone.desat);
     gl.uniform1f(U.uScatterGain, stone.scatter[0]);
     gl.uniform3fv(U.uScatterTint, stone.scatter.slice(1, 4));
+    const coreBase = stone.coreStrength || 0;
+    const coreGain = coreBase > 0 ? coreBase * clamp(state.dispersion / 2.2, 0.2, 1.55) : 0;
+    gl.uniform1f(U.uCoreStrength, coreGain);
+    gl.uniform3fv(U.uCoreColor, stone.coreColor || [1.0, 1.0, 1.0]);
   }
 
   let aspect = 1, tanHalf = 0.4, yOffset = 0.04;
@@ -980,6 +994,7 @@ export function createEngine(canvas, opts, shaders) {
       gl.uniform1f(U.uSeedIncl, state.individual.inclScale);
       gl.uniform1f(U.uHyperReal, isNeutralMode ? 0.0 : 1.0);
       gl.uniform3f(U.uKickerDir, kNx, kNy, kNz);
+      gl.uniform1f(U.uTime, envTime);
       envMap.bind(U.uEnvTex);
       uploadEnv(stone);
       uploadCut(cut);
@@ -1008,6 +1023,7 @@ export function createEngine(canvas, opts, shaders) {
         gl.uniform1f(U.uSeedIncl, state.individual.inclScale);
         gl.uniform1f(U.uHyperReal, isNeutralMode ? 0.0 : 1.0);
         gl.uniform3f(U.uKickerDir, kNx, kNy, kNz);
+        gl.uniform1f(U.uTime, envTime);
         envMap.bind(U.uEnvTex);
         uploadEnv();
         gl.drawArrays(gl.TRIANGLES, 0, 3);

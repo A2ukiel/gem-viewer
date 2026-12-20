@@ -1,7 +1,7 @@
 /*
  * 石種パラメータ表・材質タイプ定義
  */
-import { INCLUSION_RECIPES } from './inclusions.js?v=20261220-v9';
+import { INCLUSION_RECIPES } from './inclusions.js?v=20261220-v10';
 
 /* ================= 4. 石種パラメータ表 ================= */
 /* 石種パラメータ表。absAlong / absAcross は425〜695nmの8波長における吸収係数で、
@@ -293,6 +293,46 @@ var STONES = [
     formNote: '真珠光沢', fireLabel: '干渉', inclLabel: '色ムラ',
     specMain: '屈折率 約1.53 ／ 真珠層の干渉 ／ アラゴナイト',
     specNote: '柔らかい虹色のオリエントと面で光る真珠光沢' },
+  // ファンタジー内部コア3種（通常石にはスタブが入り影響ゼロ）
+  { key: 'core-pulse', materialType: 'faceted-transparent', inclusion: 'custom-none', group: 'fantasy',
+    fantasyCore: 'pulse', coreColor: [0.32, 0.88, 1.00], coreStrength: 1.0,
+    title: '脈動コア', short: '脈動コア',
+    accent: '#7fe3ff', accentBg: 'rgba(30,170,220,.30)',
+    dotGradient: 'radial-gradient(circle at 50% 45%, #e8ffff 0%, #34d8ff 36%, #2b3f96 76%, #0c1230 100%)',
+    ior: 1.92, dispersion: 0.032,
+    absAlong: [0.42, 0.32, 0.28, 0.68, 1.12, 1.38, 1.25, 0.96],
+    absAcross: [0.46, 0.36, 0.32, 0.72, 1.16, 1.42, 1.28, 1.00],
+    fluor: [0, 0, 0], gain: 1.18, edge: 0.24, desat: 0.0,
+    halo: [0.05, 0.14, 0.20], scatter: [0.20, 0.80, 0.96, 1.00],
+    fireLabel: 'コア強さ', inclLabel: '曇り',
+    specMain: 'ファンタジー ／ 内部脈動発光 ／ 屈折率 1.92',
+    specNote: '結晶の奥で鼓動するエネルギー核と波動リング' },
+  { key: 'core-flame', materialType: 'faceted-transparent', inclusion: 'custom-none', group: 'fantasy',
+    fantasyCore: 'flame', coreColor: [1.00, 0.60, 0.18], coreStrength: 1.0,
+    title: '封炎石', short: '封炎石',
+    accent: '#ff9c54', accentBg: 'rgba(215,85,20,.32)',
+    dotGradient: 'radial-gradient(circle at 50% 62%, #fff6b8 0%, #ff8a1f 42%, #9a1808 78%, #220604 100%)',
+    ior: 1.88, dispersion: 0.030,
+    absAlong: [1.55, 1.38, 0.96, 0.62, 0.36, 0.18, 0.12, 0.12],
+    absAcross: [1.55, 1.38, 0.96, 0.62, 0.36, 0.18, 0.12, 0.12],
+    fluor: [0.05, 0.01, 0], gain: 1.15, edge: 0.24, desat: 0.0,
+    halo: [0.22, 0.08, 0.02], scatter: [0.18, 1.00, 0.72, 0.42],
+    fireLabel: '炎の強さ', inclLabel: '煙・曇り',
+    specMain: 'ファンタジー ／ 炎の封入 ／ 屈折率 1.88',
+    specNote: 'ファセットの全反射で揺らぐ炎が幾重にも分裂して光る' },
+  { key: 'core-metal', materialType: 'faceted-transparent', inclusion: 'custom-none', group: 'fantasy',
+    fantasyCore: 'metal', coreColor: [0.88, 0.93, 1.00], coreStrength: 1.0,
+    title: '流銀石', short: '流銀石',
+    accent: '#d0dcf0', accentBg: 'rgba(130,155,195,.32)',
+    dotGradient: 'radial-gradient(circle at 38% 36%, #ffffff 0%, #b8c6de 40%, #5a6a84 74%, #1a2230 100%)',
+    ior: 2.08, dispersion: 0.036,
+    absAlong: [0.06, 0.05, 0.04, 0.04, 0.04, 0.05, 0.06, 0.07],
+    absAcross: [0.06, 0.05, 0.04, 0.04, 0.04, 0.05, 0.06, 0.07],
+    fluor: [0, 0, 0], gain: 1.04, edge: 0.26, desat: 0.01,
+    halo: [0.09, 0.11, 0.15], scatter: [0.14, 0.95, 0.97, 1.00],
+    fireLabel: '金属光沢', inclLabel: '曇り',
+    specMain: 'ファンタジー ／ 液体金属内包 ／ 屈折率 2.08',
+    specNote: '透明な結晶の中で融合・分離する水銀状の液体金属ドロップ' },
   // カスタム枠：既存23種とは別の組み合わせ専用の枠。ここにある値は
   // 既定の組み合わせ（ダイヤモンド＋ラウンド＋遊色）の表示用で、実際の
   // 描画パラメータはインスタンスごとの設定から組み立て直す
