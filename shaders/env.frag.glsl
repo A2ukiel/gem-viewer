@@ -70,7 +70,7 @@ void main(){
             vec3(1.0, 0.0, 0.0), vec3(0.0, -0.0526, 0.9986), vec2(1.00, 0.55), 0.30 * uSoft);
   dark *= 1.0 - 0.45 * uShadow * rectMask(d, vec3(0.0000, 0.3489, -0.9371),
             vec3(1.0, 0.0, 0.0), vec3(0.0, -0.9371, -0.3489), vec2(0.55, 0.30), 0.16 * uSoft);
-  c *= dark;
+  c *= max(dark, 0.0);
 
 #ifdef ENV_HDR_FLOAT
   gl_FragColor = vec4(max(c, vec3(0.0)), 1.0);

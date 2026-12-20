@@ -28,7 +28,7 @@ const UNIFORM_NAMES = [
   'uBound2', 'uIor', 'uDispersionBase', 'uAbsAlongA', 'uAbsAlongB',
   'uAbsAcrossA', 'uAbsAcrossB', 'uSpecA', 'uSpecB', 'uTint', 'uBase',
   'uSharpScale', 'uIntScale', 'uEnvRotX', 'uSparkle', 'uStrip', 'uSoft',
-  'uShadow', 'uEnvSway', 'uHeadSway', 'uBgTop', 'uBgBottom',
+  'uShadow', 'uEnvSway', 'uHeadSway', 'uHeadSize', 'uBgTop', 'uBgBottom',
   'uFluor', 'uGain', 'uEdge', 'uDesat', 'uHalo',
   'uInclStrength', 'uScatterGain', 'uScatterTint',
   'uSeedRot', 'uSeedOffset', 'uSeedDensity', 'uSeedIncl', 'uStoneTint',
@@ -120,6 +120,10 @@ export function createEngine(canvas, opts, shaders) {
     velRoll: 0,
     playing: options.playing !== undefined ? !!options.playing : (!reduceMotion && !softwareGL),
     speed: numOr(options.speed, 0.55), // Y軸回転速度（rad/s）
+    shadowStrength: clamp(numOr(options.shadowStrength, 1.0), 0, 2), // 影の強さ（プリセット値への倍率）
+    shadowSize: clamp(numOr(options.shadowSize, 15), 5, 40), // 頭影コーンの半頂角（度）
+    lightIntensity: clamp(numOr(options.lightIntensity, 1.0), 0, 4), // 閃光光源の光度（プリセット値への倍率）
+    glareStrength: clamp(numOr(options.glareStrength, 1.0), 0, 4), // ブルーム＋スターグレアの強さ（倍率）
     dispersion: numOr(options.dispersion, numOr(options.fire, 2.6)),
     inclusion: numOr(options.inclusion, 1.0),
     preset: findIndex(PRESETS, options.lighting, 0, '照明'),
@@ -562,10 +566,10 @@ export function createEngine(canvas, opts, shaders) {
       rotX: envParams.rotX,
       sharp: envParams.sharp,
       intensity: envParams.intensity,
-      sparkle: envParams.sparkle,
+      sparkle: envParams.sparkle * state.lightIntensity,
       strip: envParams.strip,
       soft: envParams.soft,
-      shadow: envParams.shadow,
+      shadow: envParams.shadow * state.shadowStrength,
       motion: envParams.motion,
       spectrum: envParams.spectrum,
       tint: envParams.tint,
@@ -597,6 +601,7 @@ export function createEngine(canvas, opts, shaders) {
     gl.uniform1f(U.uStrip, ep.strip);
     gl.uniform1f(U.uSoft, ep.soft);
     gl.uniform1f(U.uShadow, ep.shadow);
+    gl.uniform1f(U.uHeadSize, state.shadowSize * Math.PI / 180);
     const m = ep.motion;
     gl.uniform2f(U.uEnvSway, Math.sin(envTime * 0.13) * m, Math.sin(envTime * 0.091 + 1.7) * m * 0.55);
     gl.uniform2f(U.uHeadSway, Math.sin(envTime * 0.07 + 0.6) * m * 0.9, Math.cos(envTime * 0.057) * m * 0.5);
@@ -752,6 +757,10 @@ export function createEngine(canvas, opts, shaders) {
       dispersion: state.dispersion,
       speed: state.speed,
       rotationSpeed: state.speed,
+      shadowStrength: state.shadowStrength,
+      shadowSize: state.shadowSize,
+      lightIntensity: state.lightIntensity,
+      glareStrength: state.glareStrength,
       inclusion: state.inclusion,
       pedestal: state.pedestal,
       playing: state.playing,
@@ -1086,7 +1095,7 @@ export function createEngine(canvas, opts, shaders) {
       gl.bindTexture(gl.TEXTURE_2D, blurOK ? blurTexB : bloomTex);
       gl.uniform1i(uBloomTexLoc, 2);
       gl.uniform2f(uTexelLoc, 1 / canvas.width, 1 / canvas.height);
-      gl.uniform1f(uBloomStrengthLoc, blurOK ? 0.12 : 0.0);
+      gl.uniform1f(uBloomStrengthLoc, blurOK ? 0.12 * state.glareStrength : 0.0);
       const isNeutral = state.tonemap === 'neutral';
       gl.uniform1f(uTonemapLoc, isNeutral ? 1.0 : 0.0);
       gl.uniform1f(uExposureLoc, isNeutral ? 0.62 : 0.80);
@@ -1252,6 +1261,26 @@ export function createEngine(canvas, opts, shaders) {
       return state.inclusion;
     },
     setRotationSpeed(v) { state.speed = numOr(v, state.speed); return state.speed; },
+    setShadowStrength(v) {
+      dirty = true;
+      state.shadowStrength = clamp(numOr(v, state.shadowStrength), 0, 2);
+      return state.shadowStrength;
+    },
+    setShadowSize(v) {
+      dirty = true;
+      state.shadowSize = clamp(numOr(v, state.shadowSize), 5, 40);
+      return state.shadowSize;
+    },
+    setLightIntensity(v) {
+      dirty = true;
+      state.lightIntensity = clamp(numOr(v, state.lightIntensity), 0, 4);
+      return state.lightIntensity;
+    },
+    setGlareStrength(v) {
+      dirty = true;
+      state.glareStrength = clamp(numOr(v, state.glareStrength), 0, 4);
+      return state.glareStrength;
+    },
     setPedestal() {
       // 台座・影は削除済み（互換性のための no-op）
       return false;

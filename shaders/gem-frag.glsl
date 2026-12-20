@@ -28,6 +28,7 @@ uniform float uSoft;
 uniform float uShadow;
 uniform vec2 uEnvSway;
 uniform vec2 uHeadSway;
+uniform float uHeadSize; // 頭影コーンの半頂角（ラジアン）
 uniform vec3 uBgTop;
 uniform vec3 uBgBottom;
 uniform vec3 uFluor;
@@ -115,8 +116,9 @@ vec3 samplePointLights(vec3 d){
 // カメラ追従の観察者頭影（半頂角約 15° のソフトコーン）
 float headFactor(vec3 dWorld){
   vec3 headDir = normalize(vec3(0.045 + uHeadSway.x, 0.145 + uHeadSway.y, 0.988));
-  float cone = smoothstep(0.945, 0.978, dot(dWorld, headDir)); // 19°〜12°
-  return 1.0 - 0.85 * uShadow * cone;
+  float cone = smoothstep(cos(uHeadSize * 1.27), cos(uHeadSize * 0.80),
+                          dot(dWorld, headDir));
+  return max(1.0 - 0.85 * uShadow * cone, 0.0);
 }
 vec3 envRaw(vec3 dWorld){
   float head = headFactor(dWorld);
@@ -158,8 +160,9 @@ vec3 sparkle(vec3 d, vec3 dir, vec3 col, float inten){
 #ifdef SW_SIMPLE_ENV
 vec3 envRaw(vec3 dWorld){
   vec3 headDir = normalize(vec3(0.0605 + uHeadSway.x, 0.2016 + uHeadSway.y, 0.9776));
-  float head = 1.0 - 0.72 * uShadow
-             * (1.0 - smoothstep(0.900, 0.955, dot(dWorld, headDir)));
+  float head = max(1.0 - 0.72 * uShadow
+             * (1.0 - smoothstep(cos(uHeadSize * 1.72), cos(uHeadSize * 1.15),
+                                 dot(dWorld, headDir))), 0.0);
   vec3 d = rotY(dWorld, uEnvSway.x);
   d = rotX(d, uEnvRotX + uEnvSway.y);
   vec3 c = uBase * (0.8 + 0.7 * max(d.y, 0.0));
@@ -182,8 +185,9 @@ vec3 envRaw(vec3 dWorld){
   // 観察者の頭の影：視点の正面やや上を暗くし、明るいファセットと並ぶ
   // 暗いファセット（矢印模様のような対比）を作る。頭もわずかに揺れる
   vec3 headDir = normalize(vec3(0.0605 + uHeadSway.x, 0.2016 + uHeadSway.y, 0.9776));
-  float head = 1.0 - 0.72 * uShadow
-             * (1.0 - smoothstep(0.900, 0.955, dot(dWorld, headDir)));
+  float head = max(1.0 - 0.72 * uShadow
+             * (1.0 - smoothstep(cos(uHeadSize * 1.72), cos(uHeadSize * 1.15),
+                                 dot(dWorld, headDir))), 0.0);
   vec3 d = rotY(dWorld, uEnvSway.x);
   d = rotX(d, uEnvRotX + uEnvSway.y);
   // ごく弱い環境の階調：上は空の明るさ、下は台の反射
@@ -232,7 +236,7 @@ vec3 envRaw(vec3 dWorld){
             vec3(1.0, 0.0, 0.0), vec3(0.0, -0.0526, 0.9986), vec2(1.00, 0.55), 0.30 * uSoft);
   dark *= 1.0 - 0.40 * uShadow * rectMask(d, vec3(0.0000, 0.3489, -0.9371),
             vec3(1.0, 0.0, 0.0), vec3(0.0, -0.9371, -0.3489), vec2(0.55, 0.30), 0.16 * uSoft);
-  c *= dark;
+  c *= max(dark, 0.0);
   // 少数の閃光光源：暗いカードの手前に置かれた小さな強い光
   c += sparkle(d, vec3(0.1200, 0.9398, 0.3199), vec3(1.00, 1.00, 1.00), 24.0);
   c += sparkle(d, vec3(-0.5498, 0.7796, 0.2999), vec3(0.96, 0.98, 1.00), 18.0);

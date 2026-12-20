@@ -685,6 +685,26 @@
         <output id="speedOut" for="speed">0.55</output>
       </div>
       <div class="group slider">
+        <label class="label" for="shadowStrength">影の強さ</label>
+        <input id="shadowStrength" type="range" min="0" max="2" step="0.05" value="1" />
+        <output id="shadowStrengthOut" for="shadowStrength">×1.0</output>
+      </div>
+      <div class="group slider">
+        <label class="label" for="shadowSize">影の大きさ</label>
+        <input id="shadowSize" type="range" min="5" max="40" step="1" value="15" />
+        <output id="shadowSizeOut" for="shadowSize">15°</output>
+      </div>
+      <div class="group slider">
+        <label class="label" for="lightIntensity">光源の光度</label>
+        <input id="lightIntensity" type="range" min="0" max="4" step="0.05" value="1" />
+        <output id="lightIntensityOut" for="lightIntensity">×1.0</output>
+      </div>
+      <div class="group slider">
+        <label class="label" for="glareStrength">グレア</label>
+        <input id="glareStrength" type="range" min="0" max="4" step="0.05" value="1" />
+        <output id="glareStrengthOut" for="glareStrength">×1.0</output>
+      </div>
+      <div class="group slider">
         <label class="label" id="inclusionLabel" for="inclusion">パッチ</label>
         <input id="inclusion" type="range" min="0" max="2" step="0.05" value="1" />
         <output id="inclusionOut" for="inclusion">×1.0</output>
@@ -1563,6 +1583,18 @@ import { createGemLoading } from './src/loading.js?v=20261220-v11';
   });
   bindSlider('speed', 'speedOut', '', function (v) { viewer.setRotationSpeed(v); });
   bindSlider('inclusion', 'inclusionOut', '×', function (v) { viewer.setInclusion(v); });
+  bindSlider('shadowStrength', 'shadowStrengthOut', '×', function (v) { viewer.setShadowStrength(v); });
+  bindSlider('lightIntensity', 'lightIntensityOut', '×', function (v) { viewer.setLightIntensity(v); });
+  bindSlider('glareStrength', 'glareStrengthOut', '×', function (v) { viewer.setGlareStrength(v); });
+  (function () {
+    var input = document.getElementById('shadowSize');
+    var out = document.getElementById('shadowSizeOut');
+    input.addEventListener('input', function () {
+      var v = parseFloat(input.value);
+      viewer.setShadowSize(v);
+      out.textContent = v.toFixed(0) + '°';
+    });
+  })();
 
   pauseBtn.addEventListener('click', function () { viewer.togglePlaying(); syncPause(); });
   syncPause();
