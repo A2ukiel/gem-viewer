@@ -62,7 +62,8 @@ var CUSTOM_CORES = [
   { key: 'metal', label: '液体金属', color: [0.88, 0.93, 1.00] },
   { key: 'star', label: '星空', color: [0.62, 0.72, 1.00] },
   { key: 'thunder', label: '封雷', color: [0.65, 0.72, 1.00] },
-  { key: 'frost', label: '霜華', color: [0.75, 0.88, 1.00] }
+  { key: 'frost', label: '霜華', color: [0.75, 0.88, 1.00] },
+  { key: 'tide', label: '潮汐', color: [0.35, 0.75, 0.95] }
 ];
 
 function defaultCustomConfig() {

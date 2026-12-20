@@ -37,7 +37,7 @@ vec3 fcMetalNormal(vec3 p, float t){
 // 定数オフセットで全カットに同じ見え方になる。
 const float FC_CENTER_Y = 0.16;
 
-#if defined(FANTASY_STAR) || defined(FANTASY_THUNDER) || defined(FANTASY_FROST)
+#if defined(FANTASY_STAR) || defined(FANTASY_THUNDER) || defined(FANTASY_FROST) || defined(FANTASY_TIDE)
 vec3 fcHash33(vec3 p){
   p = fract(p * vec3(0.1031, 0.1030, 0.0973));
   p += dot(p, p.yxz + 33.33);
@@ -448,6 +448,99 @@ vec4 evalFantasyCore(vec3 pos, vec3 d, float segLen, float ior, int bounce){
   // 遮蔽(alpha)は使わない: 結晶の周りに黒い縁取りが出るため。
   // 曇りは霧の体積サンプリング側で出す。
   return vec4(acc * uCoreStrength * bounceAtt, 0.0);
+#elif defined(FANTASY_TIDE)
+  // 潮汐：液体の環境型。石の中に小さな海があり、水面と波、泡、
+  // 深いほど濃い青の水の深みがある。水位は潮の満ち引きでゆっくり
+  // 上下する。水面は uRot から得た重力方向（ワールド上向きを石の
+  // ローカル座標へ戻したもの）に対して水平を保つので、石を傾けても
+  // 水面は水平のまま残る。遅れの完全な再現には前フレームの状態が
+  // 要るため、うねり（スロッシング）の波で遅れて揺れる感じを近似する。
+  vec3 acc = vec3(0.0);
+  float maxSeg = min(segLen, 1.65);
+  // ワールド上向き（重力と逆）を石ローカル座標で表す = uRot の第2行
+  vec3 up = normalize(vec3(uRot[0][1], uRot[1][1], uRot[2][1]) + vec3(0.0, 1e-5, 0.0));
+  vec3 t1 = normalize(cross(up, abs(up.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+  vec3 t2 = cross(up, t1);
+  // 潮の満ち引き: 28秒周期で水位が上下。開いた直後は中水位から満ちていく
+  float level = -0.03 + 0.17 * sin(t * 0.2244 - 0.6);
+  // うねり: 傾けへの遅れを近似する、ゆっくり回る小さな傾き
+  vec3 slosh = (t1 * sin(t * 0.9) + t2 * cos(t * 0.73)) * 0.035;
+  // --- 水の体積＋水面: 7点サンプリング ---
+  float stepLen = maxSeg / 7.0;
+  float waterFrac = 0.0;
+  vec3 waterCol = vec3(0.0);
+  for(int i = 0; i < 7; i++){
+    float s = (float(i) + 0.5) * stepLen;
+    vec3 sp = pos + d * s;
+    // 海の広がり（楕円体エンベロープ、縁で消える）
+    float env = 1.0 - smoothstep(0.62, 1.0,
+        length(vec3(sp.x / 0.84, sp.y / 0.52, sp.z / 0.84)));
+    if(env <= 0.003) continue;
+    float h = dot(sp, up);
+    vec2 q = vec2(dot(sp, t1), dot(sp, t2));
+    // 波面: 小さく穏やかな波＋うねりの傾き
+    float wave = 0.016 * sin(q.x * 6.5 - t * 1.15)
+               + 0.012 * sin(q.y * 8.0 + t * 0.85)
+               + 0.008 * sin((q.x + q.y) * 11.0 - t * 1.6)
+               + dot(sp, slosh);
+    float depth = (level + wave) - h;   // 水面より下で正
+    if(depth > -0.03){
+      // 水中: 深いほど濃い青。光の減衰と、揺れる光の網（コースティクス風）
+      float deep = clamp(depth * 2.6, 0.0, 1.0);
+      vec3 shallow = vec3(0.10, 0.42, 0.52);
+      vec3 deepCol = vec3(0.015, 0.10, 0.30);
+      vec3 wcol = mix(shallow, deepCol, deep);
+      float caust = fbm(vec3(q * 3.4, t * 0.10) + sp.y * 1.5);
+      wcol += vec3(0.10, 0.22, 0.24) * smoothstep(0.55, 0.9, caust)
+              * (1.0 - deep * 0.75);
+      float cover = smoothstep(-0.03, 0.015, depth) * env;
+      waterCol += wcol * cover;
+      waterFrac += cover;
+    }
+    // 水面のきらめき: 波面の帯で、法線の揺らぎに応じた閃光
+    float band = exp(-abs(depth) / 0.014) * env;
+    if(band > 0.01){
+      float spark = fbm(vec3(q * 9.0, t * 0.35));
+      float glint = smoothstep(0.52, 0.92, spark);
+      acc += vec3(0.55, 0.80, 0.95) * band * (0.10 + 0.85 * glint) * stepLen * 2.2;
+    }
+    // 水面より上の空気の澄み（淡い青の奥行き）
+    acc += vec3(0.020, 0.050, 0.075) * env * stepLen
+           * smoothstep(0.0, 0.25, -depth);
+  }
+  // --- 泡（36個）: 水中をゆっくり浮上し、水面で消える ---
+  int bubCount = bounce == 0 ? 36 : 14;
+  for(int i = 0; i < 36; i++){
+    if(i >= bubCount) break;
+    vec3 h1 = fcHash33(vec3(float(i) * 2.71, 6.3, 3.9));
+    vec3 h2 = fcHash33(vec3(4.4, float(i) * 1.93, 8.8));
+    float ang = h1.x * 6.28318;
+    float rad = sqrt(h1.y) * 0.62;
+    vec2 bq = vec2(cos(ang), sin(ang)) * rad;
+    float rise = fract(t * (0.030 + 0.035 * h2.x) + h1.z);
+    float bh = mix(-0.40, level - 0.04, rise);
+    // 上昇につれてわずかに蛇行する
+    bq += 0.02 * vec2(sin(t * 0.8 + h2.y * 20.0), cos(t * 0.7 + h2.z * 20.0));
+    vec3 bc = t1 * bq.x + t2 * bq.y + up * bh;
+    float sBub = clamp(dot(bc - pos, d), 0.0, maxSeg);
+    vec3 diff = pos + d * sBub - bc;
+    float dist2 = dot(diff, diff);
+    float size = 0.0045 + 0.008 * h2.y * h2.y;
+    if(dist2 > size * size * 25.0) continue;
+    float fade = smoothstep(0.0, 0.12, rise) * (1.0 - smoothstep(0.88, 1.0, rise));
+    float core = exp(-dist2 / (size * size));
+    float halo = exp(-dist2 / (size * size * 6.0)) * 0.18;
+    acc += vec3(0.62, 0.84, 1.00) * (core * 0.34 + halo) * fade;
+  }
+  float bounceAtt = bounce == 0 ? 1.0 : 0.40;
+  // 水の遮蔽: サンプル中の水の割合に応じた alpha で、奥の光を青く沈める。
+  // rgb は水の平均色＋きらめき・泡の加算分（alpha 倍で合成されるため
+  // 加算分は alpha で割って戻す。alpha が小さいときは加算のみに寄せる）
+  float wAlpha = clamp(waterFrac / 7.0 * 1.15, 0.0, 0.72) * bounceAtt;
+  vec3 avgWater = waterFrac > 0.001 ? waterCol / waterFrac : vec3(0.0);
+  avgWater *= mix(vec3(1.0), uCoreColor * 1.25, 0.18);
+  vec3 rgb = avgWater + acc * bounceAtt / max(wAlpha, 0.35);
+  return vec4(rgb * uCoreStrength, wAlpha * clamp(uCoreStrength, 0.0, 1.0));
 #else
   return vec4(0.0);
 #endif

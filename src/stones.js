@@ -372,6 +372,19 @@ var STONES = [
     fireLabel: '結晶の明るさ', inclLabel: '曇り',
     specMain: 'ファンタジー ／ 霜の結晶の封入 ／ 屈折率 1.86',
     specNote: '淡い水色の結晶の中で霜の華がゆっくり育ち、白く曇っては溶けて澄む' },
+  { key: 'core-tide', materialType: 'faceted-transparent', inclusion: 'custom-none', group: 'fantasy',
+    fantasyCore: 'tide', coreColor: [0.35, 0.75, 0.95], coreStrength: 1.0,
+    title: '潮汐石', short: '潮汐石',
+    accent: '#7fd4e8', accentBg: 'rgba(50,150,190,.32)',
+    dotGradient: 'radial-gradient(circle at 50% 34%, #eafcff 0%, #7fd4e8 26%, #1d6f9e 58%, #082f4d 100%)',
+    ior: 1.82, dispersion: 0.024,
+    absAlong: [0.30, 0.20, 0.15, 0.20, 0.42, 0.62, 0.58, 0.42],
+    absAcross: [0.32, 0.22, 0.17, 0.22, 0.44, 0.64, 0.60, 0.44],
+    fluor: [0, 0, 0], gain: 1.14, edge: 0.18, desat: 0.0,
+    halo: [0.06, 0.14, 0.20], scatter: [0.18, 0.82, 0.94, 1.00],
+    fireLabel: '潮の強さ', inclLabel: '曇り',
+    specMain: 'ファンタジー ／ 小さな海の封入 ／ 屈折率 1.82',
+    specNote: '淡い青の結晶の中に小さな海があり、潮の満ち引きで水位が上下する' },
   // カスタム枠：既存23種とは別の組み合わせ専用の枠。ここにある値は
   // 既定の組み合わせ（ダイヤモンド＋ラウンド＋遊色）の表示用で、実際の
   // 描画パラメータはインスタンスごとの設定から組み立て直す
