@@ -29,6 +29,8 @@
     touch-action: none; cursor: grab;
   }
   canvas:active { cursor: grabbing; }
+  canvas:focus { outline: none; }
+  canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; }
 
   .caption {
     position: fixed; top: max(18px, env(safe-area-inset-top, 0px)); left: 22px;
@@ -85,6 +87,35 @@
   .seg button:focus-visible, .btn:focus-visible, .stone-option:focus-visible,
   input[type="range"]:focus-visible {
     outline: 2px solid var(--accent); outline-offset: 2px;
+  }
+  @media (hover: hover) {
+    .seg button:not(:disabled):hover,
+    .btn:hover,
+    .chip:hover,
+    .custom-field select:hover {
+      background: rgba(255, 255, 255, .07);
+      color: #f6f0e4;
+    }
+    .seg button[aria-pressed="true"]:hover,
+    .btn[aria-pressed="true"]:hover,
+    .chip[aria-pressed="true"]:hover {
+      background: color-mix(in srgb, var(--accent-bg) 82%, rgba(255, 255, 255, .14));
+    }
+    .stone-option:hover {
+      border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+      background: rgba(255, 255, 255, .08);
+      color: #f6f0e4;
+    }
+    .stone-option[aria-pressed="true"]:hover {
+      border-color: var(--accent);
+      background: color-mix(in srgb, var(--accent-bg) 85%, rgba(255, 255, 255, .12));
+    }
+    input[type="range"]:hover::-webkit-slider-thumb {
+      background: #fff6e4; transform: scale(1.08);
+    }
+    input[type="range"]:hover::-moz-range-thumb {
+      background: #fff6e4; transform: scale(1.08);
+    }
   }
   .btn {
     appearance: none; border: 1px solid rgba(201,168,106,.38);
@@ -296,7 +327,7 @@
 </style>
 </head>
 <body data-stone="opal">
-<div id="stage"><canvas id="gl" aria-label="揺れるカボションのオパール。ドラッグで傾けられます"></canvas></div>
+<div id="stage"><canvas id="gl" tabindex="0" aria-label="揺れるカボションのオパール。ドラッグや矢印キー・WASDで傾けられます"></canvas></div>
 
 <header class="caption">
   <h1 id="stoneTitle">オパール</h1>
@@ -308,7 +339,7 @@
 </header>
 
 <div class="version">12月20日版4 ・ 全23種＋カスタム</div>
-<div class="hint">ドラッグで傾ける<br>ホイール／ピンチで拡大</div>
+<div class="hint">ドラッグ／矢印・WASDで傾ける（Shiftで微調整）<br>ホイール／＋−で拡大・ダブルクリック／Rでリセット<br>Spaceで停止・[ ]で石種・1–4でカット・Lで照明</div>
 
 <div class="panel" role="group" aria-label="表示の調整">
   <section class="custom-panel" id="customPanel" aria-label="カスタム石のパラメータ" hidden>
@@ -375,16 +406,17 @@
   <div class="group cut">
     <span class="label">カット</span>
     <div class="seg" id="cutSeg">
-      <button type="button" data-cut="round" aria-pressed="false" disabled>ラウンド</button>
-      <button type="button" data-cut="emerald" aria-pressed="false" disabled>エメラルド</button>
-      <button type="button" data-cut="princess" aria-pressed="false" disabled>プリンセス</button>
-      <button type="button" data-cut="cabochon" aria-pressed="true">カボション</button>
-      <button type="button" data-cut="sphere" aria-pressed="false" class="cut-sphere" id="cutSphereBtn" hidden>球体</button>
+      <button type="button" data-cut="round" aria-pressed="false" title="ラウンド (1)" disabled>ラウンド</button>
+      <button type="button" data-cut="emerald" aria-pressed="false" title="エメラルド (2)" disabled>エメラルド</button>
+      <button type="button" data-cut="princess" aria-pressed="false" title="プリンセス (3)" disabled>プリンセス</button>
+      <button type="button" data-cut="cabochon" aria-pressed="true" title="カボション (4)">カボション</button>
+      <button type="button" data-cut="sphere" aria-pressed="false" title="球体 (5)" class="cut-sphere" id="cutSphereBtn" hidden>球体</button>
     </div>
   </div>
   <div class="group stone-picker">
     <span class="label">石種</span>
     <button class="btn stone-toggle" id="stoneToggle" type="button"
+      title="石種メニュー (M) ／ 前後 ([ ])"
       aria-haspopup="true" aria-expanded="false" aria-controls="stoneMenu"
       aria-label="石種を選ぶ。現在はオパール">
       <span class="stone-dot" id="stoneDot" aria-hidden="true"></span>
@@ -396,9 +428,9 @@
   <div class="group">
     <span class="label">照明</span>
     <div class="seg" id="lightingSeg">
-      <button type="button" data-lighting="spot" aria-pressed="true">スポット</button>
-      <button type="button" data-lighting="daylight" aria-pressed="false">昼光</button>
-      <button type="button" data-lighting="sunset" aria-pressed="false">夕景</button>
+      <button type="button" data-lighting="spot" aria-pressed="true" title="スポット (Lで切替)">スポット</button>
+      <button type="button" data-lighting="daylight" aria-pressed="false" title="昼光 (Lで切替)">昼光</button>
+      <button type="button" data-lighting="sunset" aria-pressed="false" title="夕景 (Lで切替)">夕景</button>
     </div>
   </div>
   <div class="group slider">
@@ -417,12 +449,12 @@
     <output id="inclusionOut" for="inclusion">×1.0</output>
   </div>
   <div class="group">
-    <button class="btn" id="newIndividualBtn" type="button">新しい個体</button>
+    <button class="btn" id="newIndividualBtn" type="button" title="新しい個体 (N)">新しい個体</button>
   </div>
   <div class="group actions">
-    <button class="btn" id="pedestalBtn" type="button" aria-pressed="true">台座</button>
-    <button class="btn" id="pauseBtn" type="button" aria-pressed="false">一時停止</button>
-    <button class="btn" id="resetBtn" type="button">視点リセット</button>
+    <button class="btn" id="pedestalBtn" type="button" aria-pressed="true" title="台座の表示切替 (P)">台座</button>
+    <button class="btn" id="pauseBtn" type="button" aria-pressed="false" title="一時停止／動かす (Space)">一時停止</button>
+    <button class="btn" id="resetBtn" type="button" title="視点リセット (R / ダブルクリック)">視点リセット</button>
     <button class="btn" id="libraryBtn" type="button">ライブラリ</button>
   </div>
 </div>
@@ -504,7 +536,7 @@
 
 <!-- 石種定義を含むライブラリは、古いキャッシュで追加石や新しい形状が
      出ない事故を避けるため、石種や形状を変えるたびにここの版クエリも上げる -->
-<script src="assets/gem-renderer.js?v=20261220-custom-v4"></script>
+<script src="assets/gem-renderer.js?v=20261220-envbake-pc"></script>
 <script>
 (function () {
   'use strict';
@@ -515,12 +547,19 @@
      最初の描画の直後に回す */
   function init() {
   var canvas = document.getElementById('gl');
+  var pauseBtn = document.getElementById('pauseBtn');
   var viewer = null;
   var syncCaptionRef = null;
+  function syncPause(playing) {
+    if (playing === undefined && viewer) playing = viewer.getState().playing;
+    pauseBtn.textContent = playing ? '一時停止' : '動かす';
+    pauseBtn.setAttribute('aria-pressed', String(!playing));
+  }
   try {
     viewer = GemRenderer.create(canvas, {
       stone: 'opal', cut: 'round', lighting: 'spot',
       fire: 2.6, sway: 0.55, inclusion: 1.0, pedestal: true, fitWindow: true,
+      onStateChange: function (st) { syncPause(st.playing); },
       // 非同期コンパイル完了時にキャプションの「描画を準備中」を消す。
       // ポーリングでDOMを書き換え続けると画面の安定待ちを妨げるため
       // 完了通知で1回だけ更新する
@@ -630,7 +669,7 @@
       || (stone.materialType === 'play-of-color' ? 'パッチ'
       : stone.materialType === 'chatoyant' ? '繊維' : '内包物');
     canvas.setAttribute('aria-label',
-      '揺れる' + cut.name + 'の' + stone.title + '。ドラッグで傾けられます');
+      '揺れる' + cut.name + 'の' + stone.title + '。ドラッグや矢印キー・WASDで傾けられます');
   }
   syncCaptionRef = syncCaption;
   // 石種は透明系と不透明・半透明系に分けて並べ、増えても選びやすくする
@@ -685,9 +724,80 @@
     setStoneMenuOpen(false);
   });
   document.addEventListener('keydown', function (e) {
+    if (e.isComposing) return;
     if (e.key === 'Escape' && !stoneMenu.hidden) {
       setStoneMenuOpen(false);
       stoneToggle.focus();
+      return;
+    }
+    if (!stoneMenu.hidden &&
+        (e.key === 'ArrowLeft' || e.key === 'ArrowRight' ||
+         e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      e.preventDefault();
+      e.stopPropagation();
+      var opts = Array.from(stoneMenu.querySelectorAll('.stone-option'));
+      if (opts.length) {
+        var idx = opts.indexOf(document.activeElement);
+        if (idx < 0) idx = opts.findIndex(function (b) { return b.getAttribute('aria-pressed') === 'true'; });
+        if (idx < 0) idx = 0;
+        var cols = window.getComputedStyle(stoneMenu).gridTemplateColumns.split(' ').length || 6;
+        var delta = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1
+                  : e.key === 'ArrowDown' ? cols : -cols;
+        var next = Math.max(0, Math.min(opts.length - 1, idx + delta));
+        opts[next].focus();
+      }
+      return;
+    }
+    if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+    if (libraryDialog && libraryDialog.open) return;
+    var target = e.target;
+    if (target && target.tagName &&
+        (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable)) {
+      return;
+    }
+    var code = e.code || '';
+    if (e.key === '[') {
+      e.preventDefault();
+      var prevIdx = (viewer.getState().stoneIndex - 1 + GemRenderer.stones.length) % GemRenderer.stones.length;
+      viewer.setStone(prevIdx);
+      syncCaption();
+    } else if (e.key === ']') {
+      e.preventDefault();
+      var nextIdx = (viewer.getState().stoneIndex + 1) % GemRenderer.stones.length;
+      viewer.setStone(nextIdx);
+      syncCaption();
+    } else if (code === 'KeyL') {
+      e.preventDefault();
+      var nextLight = (viewer.getState().lightingIndex + 1) % GemRenderer.lightingPresets.length;
+      var preset = viewer.setLighting(nextLight);
+      syncSeg(lightingSeg, 'lighting', preset.key);
+    } else if (code === 'KeyP') {
+      e.preventDefault();
+      var on = viewer.setPedestal(!viewer.getState().pedestal);
+      pedestalBtn.setAttribute('aria-pressed', String(on));
+    } else if (code === 'KeyN') {
+      e.preventDefault();
+      viewer.newIndividual();
+      syncCaption();
+    } else if (code === 'KeyM') {
+      e.preventDefault();
+      var opening = stoneMenu.hidden;
+      setStoneMenuOpen(opening);
+      if (opening) {
+        var activeOpt = stoneMenu.querySelector('.stone-option[aria-pressed="true"]');
+        if (activeOpt) activeOpt.focus();
+      } else {
+        stoneToggle.focus();
+      }
+    } else if (code === 'Digit1' || code === 'Digit2' || code === 'Digit3' || code === 'Digit4' || code === 'Digit5') {
+      var cutKeys = ['round', 'emerald', 'princess', 'cabochon', 'sphere'];
+      var cutKey = cutKeys[parseInt(code.charAt(5), 10) - 1];
+      var cutBtn = cutSeg.querySelector('button[data-cut="' + cutKey + '"]');
+      if (cutBtn && !cutBtn.disabled && !cutBtn.hidden) {
+        e.preventDefault();
+        viewer.setCut(cutKey);
+        syncCaption();
+      }
     }
   });
 
@@ -819,12 +929,6 @@
   bindSlider('speed', 'speedOut', '', function (v) { viewer.setSway(v); });
   bindSlider('inclusion', 'inclusionOut', '×', function (v) { viewer.setInclusion(v); });
 
-  var pauseBtn = document.getElementById('pauseBtn');
-  function syncPause() {
-    var playing = viewer.getState().playing;
-    pauseBtn.textContent = playing ? '一時停止' : '動かす';
-    pauseBtn.setAttribute('aria-pressed', String(!playing));
-  }
   pauseBtn.addEventListener('click', function () { viewer.togglePlaying(); syncPause(); });
   syncPause();
   document.getElementById('resetBtn').addEventListener('click', function () {

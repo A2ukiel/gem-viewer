@@ -344,12 +344,38 @@
     'uniform vec3 uCustomTint;',          // 色味プリセットの色（不透明ベースの地へ掛ける）
     'uniform float uCustomTintAmt;',      // 色味プリセットの強さ（透明ベースは吸収曲線側で効く）
     'uniform float uCustomHue;',          // 色相の回転量（ラジアン）
+    'uniform sampler2D uEnvTex;',         // 事前ベイクした環境マップ（正距円筒図・HDR）
     '',
     'vec3 rotX(vec3 v, float a){ float c=cos(a), s=sin(a);',
     '  return vec3(v.x, c*v.y - s*v.z, s*v.y + c*v.z); }',
     'vec3 rotY(vec3 v, float a){ float c=cos(a), s=sin(a);',
     '  return vec3(c*v.x + s*v.z, v.y, -s*v.x + c*v.z); }',
     '',
+    '// 環境光の強さ（色味は付けない）。表面反射ではuTintを掛け、石内部を通る光は',
+    '// この強さに光源の分光分布と石の吸収曲線を掛けて波長ごとに評価する。',
+    '// 照明プリセットの切替は、ここのパラメータ群をJS側で補間して滑らかに遷移させる。',
+    '// 光源配置全体も時間でわずかに揺らし、石が止まっていても閃光が明滅する。',
+    '// 通常の描画では正距円筒図テクスチャ（uEnvTex）へ1回だけ事前ベイクしておき、',
+    '// 各シェーダーからの大量インライン展開を避けてコンパイルと描画を軽くする',
+    '#ifdef ENV_BAKED',
+    'vec3 sampleEnvMap(vec3 d){',
+    '  float lon = atan(d.x, d.z);',
+    '  float lat = asin(clamp(d.y, -1.0, 1.0));',
+    '  vec2 uv = vec2(lon * 0.159154943 + 0.5, lat * 0.318309886 + 0.5);',
+    '  vec3 enc = texture2D(uEnvTex, uv).rgb;',
+    '  return enc * enc * enc * 40.0; }',
+    'vec3 envRaw(vec3 dWorld){',
+    '  vec3 headDir = normalize(vec3(0.0605 + uHeadSway.x, 0.2016 + uHeadSway.y, 0.9776));',
+    '  float head = 1.0 - 0.72 * uShadow',
+    '             * (1.0 - smoothstep(0.900, 0.955, dot(dWorld, headDir)));',
+    '  vec3 d = rotY(dWorld, uEnvSway.x);',
+    '  d = rotX(d, uEnvRotX + uEnvSway.y);',
+    '  return sampleEnvMap(d) * head * uIntScale; }',
+    'vec3 envCheap(vec3 dWorld){',
+    '  vec3 d = rotY(dWorld, uEnvSway.x);',
+    '  d = rotX(d, uEnvRotX + uEnvSway.y);',
+    '  return sampleEnvMap(d) * uIntScale; }',
+    '#else',
     '// 環境光：宝石撮影のセットを模した構成。細長いストリップライト、明るいカード、',
     '// 暗いカード、観察者の頭の影、少数の小さく強い閃光光源を方向の球面上に置く。',
     '// 明るい領域と暗い領域の境目をはっきりさせることで、ファセットごとに明暗が',
@@ -372,10 +398,6 @@
     '  float core = pow(dl, 1100.0 * uSharpScale);',
     '  float halo = pow(dl, 55.0 + 125.0 * uSharpScale);',
     '  return col * ((core + halo * 0.09) * inten * uSparkle); }',
-    '// 環境光の強さ（色味は付けない）。表面反射ではuTintを掛け、石内部を通る光は',
-    '// この強さに光源の分光分布と石の吸収曲線を掛けて波長ごとに評価する。',
-    '// 照明プリセットの切替は、ここのパラメータ群をJS側で補間して滑らかに遷移させる。',
-    '// 光源配置全体も時間でわずかに揺らし、石が止まっていても閃光が明滅する',
     '#ifdef SW_SIMPLE_ENV',
     // ソフトウェア描画カスタム用の簡略環境光：カードを主だったものだけに
     // 絞り、コンパイルと描画を軽くする（明暗の対比と閃光は残す）
@@ -490,6 +512,7 @@
     '  c += sparkle(d, vec3(0.0502, 0.5517, -0.8325), vec3(1.00, 1.00, 1.00), 15.0);',
     '  return c * uIntScale;',
     '}',
+    '#endif',
     '',
     'float fresnel(float cosI, float n1, float n2){',
     '  float f0 = (n1 - n2) / (n1 + n2); f0 *= f0;',
@@ -2037,6 +2060,87 @@
                vec3(0.0), 0.85, 0.30);`
   ];
 
+  /* 環境マップ事前ベイク用シェーダー：正距円筒図（RGBA8）に cube-root 圧縮で
+     HDR 照明（0〜40）を焼き込む。デコードは t*t*t*40.0。
+     uEnvSway / uEnvRotX / uHeadSway / uIntScale はサンプリング側で適用する */
+  var ENV_FRAG = [
+    'precision highp float;',
+    'varying vec2 vUv;',
+    'uniform vec3 uBase;',
+    'uniform float uSharpScale;',
+    'uniform float uSparkle;',
+    'uniform float uStrip;',
+    'uniform float uSoft;',
+    'uniform float uShadow;',
+    'float rectMask(vec3 d, vec3 c, vec3 u, vec3 v, vec2 halfSize, float soft){',
+    '  float dc = dot(d, c);',
+    '  if(dc < 0.05) return 0.0;',
+    '  vec2 p = vec2(dot(d, u), dot(d, v)) / dc;',
+    '  float fx = 1.0 - smoothstep(halfSize.x - soft, halfSize.x + soft, abs(p.x));',
+    '  float fy = 1.0 - smoothstep(halfSize.y - soft, halfSize.y + soft, abs(p.y));',
+    '  return fx * fy; }',
+    'vec3 card(vec3 d, vec3 c, vec3 u, vec3 v, vec2 halfSize, float soft, vec3 col, float inten){',
+    '  return col * (rectMask(d, c, u, v, halfSize, soft * uSoft) * inten); }',
+    'vec3 sparkle(vec3 d, vec3 dir, vec3 col, float inten){',
+    '  float dl = dot(d, dir);',
+    '  if(dl < 0.85) return vec3(0.0);',
+    '  float core = pow(dl, 1100.0 * uSharpScale);',
+    '  float halo = pow(dl, 55.0 + 125.0 * uSharpScale);',
+    '  return col * ((core + halo * 0.09) * inten * uSparkle); }',
+    'void main(){',
+    '  float lon = (vUv.x - 0.5) * 6.283185307;',
+    '  float lat = (vUv.y - 0.5) * 3.141592653;',
+    '  float cl = cos(lat);',
+    '  vec3 d = vec3(cl * sin(lon), sin(lat), cl * cos(lon));',
+    '  vec3 c = uBase * (0.8 + 0.7 * max(d.y, 0.0))',
+    '         + vec3(0.045, 0.058, 0.090) * pow(max(d.y, 0.0), 1.5)',
+    '         + vec3(0.030, 0.026, 0.020) * exp(-abs(d.y) * 2.5)',
+    '         + vec3(0.020, 0.015, 0.010) * pow(max(-d.y, 0.0), 2.0);',
+    '  c += card(d, vec3(0.0000, 0.9567, 0.2912), vec3(1.0, 0.0, 0.0), vec3(0.0, 0.2912, -0.9567),',
+    '            vec2(1.15, 0.62), 0.35, vec3(0.96, 0.98, 1.00), 1.25);',
+    '  c += card(d, vec3(-0.4470, 0.7748, 0.4470), vec3(0.8918, 0.4252, 0.1547), vec3(-0.0702, 0.4678, -0.8810),',
+    '            vec2(0.32, 0.20), 0.06, vec3(1.00, 0.99, 0.96), 1.80);',
+    '  c += card(d, vec3(0.4658, 0.8073, 0.3623), vec3(0.8840, -0.4426, -0.1503), vec3(0.0390, 0.3903, -0.9199),',
+    '            vec2(0.34, 0.22), 0.10, vec3(1.00, 0.98, 0.94), 0.95);',
+    '  c += card(d, vec3(0.0000, 0.8619, -0.5070), vec3(1.0, 0.0, 0.0), vec3(0.0, -0.5070, -0.8619),',
+    '            vec2(1.00, 0.50), 0.40, vec3(0.95, 0.97, 1.00), 0.85);',
+    '  c += card(d, vec3(0.0000, 0.5524, 0.8336), vec3(1.0, 0.0, 0.0), vec3(0.0, 0.8336, -0.5524),',
+    '            vec2(1.10, 0.55), 0.45, vec3(0.97, 0.98, 1.00), 0.38);',
+    '  c += card(d, vec3(-0.8220, 0.3583, 0.4426), vec3(0.3690, 0.9271, -0.0652), vec3(-0.4337, 0.1098, -0.8943),',
+    '            vec2(1.25, 0.13), 0.05, vec3(0.94, 0.97, 1.02), 3.20 * uStrip);',
+    '  c += card(d, vec3(0.8220, 0.3583, 0.4426), vec3(-0.3690, 0.9271, -0.0652), vec3(-0.4337, -0.1098, 0.8943),',
+    '            vec2(1.25, 0.13), 0.05, vec3(1.02, 0.98, 0.92), 2.90 * uStrip);',
+    '  c += card(d, vec3(0.0000, 0.7170, -0.6971), vec3(1.0, 0.0, 0.0), vec3(0.0, -0.6971, -0.7170),',
+    '            vec2(1.10, 0.16), 0.06, vec3(0.97, 0.98, 1.00), 2.60 * uStrip);',
+    '  c += card(d, vec3(-0.7547, 0.0503, -0.6541), vec3(0.0380, 0.9987, 0.0330), vec3(0.6549, 0.0, -0.7557),',
+    '            vec2(0.75, 0.55), 0.40, vec3(0.90, 0.95, 1.00), 0.65);',
+    '  c += card(d, vec3(0.7547, 0.0503, -0.6541), vec3(-0.0380, 0.9987, 0.0330), vec3(0.6549, 0.0, 0.7557),',
+    '            vec2(0.75, 0.55), 0.40, vec3(1.00, 0.94, 0.88), 0.58);',
+    '  c += card(d, vec3(0.0000, -0.3624, 0.9320), vec3(1.0, 0.0, 0.0), vec3(0.0, 0.9320, 0.3624),',
+    '            vec2(0.95, 0.38), 0.35, vec3(0.92, 0.96, 1.00), 0.50);',
+    '  float dark = 1.0;',
+    '  dark *= 1.0 - 0.62 * uShadow * rectMask(d, vec3(-0.3813, 0.0502, 0.9231),',
+    '            vec3(0.0618, 0.9977, -0.0287), vec3(-0.9224, 0.0461, -0.3835), vec2(0.78, 0.13), 0.075 * uSoft);',
+    '  dark *= 1.0 - 0.62 * uShadow * rectMask(d, vec3(0.3813, 0.0502, 0.9231),',
+    '            vec3(-0.0618, 0.9977, -0.0287), vec3(-0.9224, -0.0461, 0.3835), vec2(0.78, 0.13), 0.075 * uSoft);',
+    '  dark *= 1.0 - 0.40 * uShadow * rectMask(d, vec3(0.0000, -0.9986, -0.0526),',
+    '            vec3(1.0, 0.0, 0.0), vec3(0.0, -0.0526, 0.9986), vec2(1.00, 0.55), 0.30 * uSoft);',
+    '  dark *= 1.0 - 0.40 * uShadow * rectMask(d, vec3(0.0000, 0.3489, -0.9371),',
+    '            vec3(1.0, 0.0, 0.0), vec3(0.0, -0.9371, -0.3489), vec2(0.55, 0.30), 0.16 * uSoft);',
+    '  c *= dark;',
+    '  c += sparkle(d, vec3(0.1200, 0.9398, 0.3199), vec3(1.00, 1.00, 1.00), 24.0);',
+    '  c += sparkle(d, vec3(-0.5498, 0.7796, 0.2999), vec3(0.96, 0.98, 1.00), 18.0);',
+    '  c += sparkle(d, vec3(0.6259, 0.7269, -0.2827), vec3(1.00, 0.99, 0.96), 18.0);',
+    '  c += sparkle(d, vec3(-0.2804, 0.8812, -0.3805), vec3(0.97, 0.98, 1.00), 16.0);',
+    '  c += sparkle(d, vec3(0.8812, 0.3805, 0.2804), vec3(1.00, 0.97, 0.92), 13.0);',
+    '  c += sparkle(d, vec3(-0.9370, 0.3123, -0.1562), vec3(0.94, 0.97, 1.00), 13.0);',
+    '  c += sparkle(d, vec3(0.0502, 0.5517, -0.8325), vec3(1.00, 1.00, 1.00), 15.0);',
+    '  c += sparkle(d, vec3(0.4519, 0.1807, 0.8736), vec3(1.00, 0.98, 0.94), 10.0);',
+    '  vec3 enc = pow(clamp(c / 40.0, 1e-6, 1.0), vec3(0.3333333));',
+    '  gl_FragColor = vec4(enc, 1.0);',
+    '}'
+  ].join('\n');
+
   /* ブルーム用コンポジット：石を一度テクスチャへ描き、閾値を超えた閃光の芯
      だけを弱くにじませて重ねる。全面が発光する安っぽい表現にはしない */
   var VERT2 = [
@@ -2912,8 +3016,10 @@
      options: stone / cut / lighting（キーまたは番号）、custom（カスタム設定）、
      fire（分散倍率。カスタムでは効果の強さ）、
      inclusion、sway（揺れの速さ）、pedestal、playing、individualId、
-     interactive（ドラッグ・ピンチ・ホイール。既定true）、
-     fitWindow（全画面表示でウィンドウサイズ基準にする）、onError。
+     interactive（ドラッグ・ピンチ・ホイール・ダブルクリック。既定true）、
+     keyboard（キーボード操作：矢印／WASD・+/-・Space・R。既定はinteractiveに準拠）、
+     keyboardTarget（キー入力を受け取る対象。fitWindow時はwindow、通常はcanvas）、
+     fitWindow（全画面表示でウィンドウサイズ基準にする）、onStateChange、onError。
      WebGLが使えない場合は null を返す */
   function create(canvas, opts) {
     var options = opts || {};
@@ -2952,6 +3058,76 @@
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
 
+    /* 環境マップ（正距円筒図・HDR）のオフスクリーン生成。
+       全石種で共有し、envRaw() の大量展開を防ぐ。使えない環境では
+       ENV_BAKED を立てず従来の手続き評価へフォールバックする */
+    var ENV_W = softwareGL ? 256 : 512;
+    var ENV_H = softwareGL ? 128 : 256;
+    var envTex = gl.createTexture();
+    var envFbo = gl.createFramebuffer();
+    var envOK = false;
+    var envBakeSig = '';
+    var envProg = null, envAPos = -1, envU = null;
+    try {
+      envProg = gl.createProgram();
+      gl.attachShader(envProg, compile(gl.VERTEX_SHADER, VERT2));
+      gl.attachShader(envProg, compile(gl.FRAGMENT_SHADER, ENV_FRAG));
+      gl.linkProgram(envProg);
+      if (!gl.getProgramParameter(envProg, gl.LINK_STATUS)) {
+        throw new Error(gl.getProgramInfoLog(envProg) || 'env shader link failed');
+      }
+      envAPos = gl.getAttribLocation(envProg, 'aPos');
+      envU = {
+        uBase: gl.getUniformLocation(envProg, 'uBase'),
+        uSharpScale: gl.getUniformLocation(envProg, 'uSharpScale'),
+        uSparkle: gl.getUniformLocation(envProg, 'uSparkle'),
+        uStrip: gl.getUniformLocation(envProg, 'uStrip'),
+        uSoft: gl.getUniformLocation(envProg, 'uSoft'),
+        uShadow: gl.getUniformLocation(envProg, 'uShadow')
+      };
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, envTex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, ENV_W, ENV_H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, envFbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, envTex, 0);
+      envOK = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.activeTexture(gl.TEXTURE0);
+    } catch (err) {
+      console.warn('環境マップの事前ベイクを無効化します:', err);
+      envOK = false;
+    }
+    function bakeEnvIfNeeded() {
+      if (!envOK) return;
+      var sig = envParams.base.map(function (v) { return v.toFixed(4); }).join(',')
+        + '|' + envParams.sharp.toFixed(4)
+        + '|' + envParams.sparkle.toFixed(4)
+        + '|' + envParams.strip.toFixed(4)
+        + '|' + envParams.soft.toFixed(4)
+        + '|' + envParams.shadow.toFixed(4);
+      if (sig === envBakeSig) return;
+      envBakeSig = sig;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, envFbo);
+      gl.viewport(0, 0, ENV_W, ENV_H);
+      gl.useProgram(envProg);
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.enableVertexAttribArray(envAPos);
+      gl.vertexAttribPointer(envAPos, 2, gl.FLOAT, false, 0, 0);
+      gl.uniform3fv(envU.uBase, envParams.base);
+      gl.uniform1f(envU.uSharpScale, envParams.sharp);
+      gl.uniform1f(envU.uSparkle, envParams.sparkle);
+      gl.uniform1f(envU.uStrip, envParams.strip);
+      gl.uniform1f(envU.uSoft, envParams.soft);
+      gl.uniform1f(envU.uShadow, envParams.shadow);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, canvas.width, canvas.height);
+    }
+
     var UNIFORM_NAMES = [
       'uPlanes[0]', 'uRot', 'uAspect', 'uTanHalf', 'uYOffset', 'uDist', 'uDispersion',
       'uBound2', 'uIor', 'uDispersionBase', 'uAbsAlongA', 'uAbsAlongB',
@@ -2965,7 +3141,7 @@
       'uShadowRadii', 'uShadowMod', 'uCausticTint', 'uCausticStrength',
       'uPose', 'uTime', 'uMaterial', 'uShape',
       'uCustom', 'uCustomBaseMaterial', 'uCustomEffectsA', 'uCustomEffectsB',
-      'uCustomPattern', 'uCustomTint', 'uCustomTintAmt', 'uCustomHue'
+      'uCustomPattern', 'uCustomTint', 'uCustomTintAmt', 'uCustomHue', 'uEnvTex'
     ];
     var gemPrograms = {};
     var prog = null, U = null, aPos = -1;
@@ -3118,7 +3294,7 @@
         var asyncCompile = !!parallelCompile && !syncCompile;
         var vertShader = compile(gl.VERTEX_SHADER, VERT, asyncCompile);
         gl.attachShader(p, vertShader);
-        var defines = '';
+        var defines = envOK ? '#define ENV_BAKED\n' : '';
         if (isCustomStone && !unifiedCustom) {
           defines += '#define SW_SIMPLE_ENV\n';
           if (swCategory === 'A') {
@@ -3139,6 +3315,14 @@
           customCfg.effects.forEach(function (k) {
             defines += '#define EFFECT_' + k.toUpperCase() + '\n';
           });
+        } else if (!isCustomStone && stone.materialType === 'faceted-transparent') {
+          // 既存の透明ファセット石は SHADE_1..12（opalPlay等の不透明・半透明分岐）
+          // を使わないため除外し、コンパイルと最適化を軽くする
+        } else if (!isCustomStone) {
+          // 既存の不透明・半透明石は固定形状（カボション/球体）かつ
+          // 光線追跡・波長評価・内包物場を使わないため除外する
+          defines += '#define SW_POLISHED_ONLY\n#define SW_OPAQUE_ONLY\n#define SW_POLISHED_ENTRY\n';
+          for (var dc = 1; dc <= 12; dc++) defines += '#define SHADE_' + dc + '\n';
         } else {
           for (var dc = 1; dc <= 12; dc++) defines += '#define SHADE_' + dc + '\n';
           if (unifiedCustom) {
@@ -3249,6 +3433,10 @@
     gl.attachShader(prog2, compile(gl.VERTEX_SHADER, VERT2));
     gl.attachShader(prog2, compile(gl.FRAGMENT_SHADER, FRAG2));
     gl.linkProgram(prog2);
+    if (!gl.getProgramParameter(prog2, gl.LINK_STATUS)) {
+      console.error(gl.getProgramInfoLog(prog2));
+      throw new Error('post shader link failed');
+    }
     var aPos2 = gl.getAttribLocation(prog2, 'aPos');
     var uTexLoc = gl.getUniformLocation(prog2, 'uTex');
     var uStepLoc = gl.getUniformLocation(prog2, 'uStep');
@@ -3260,6 +3448,7 @@
       if (w === bloomW && h === bloomH && bloomFbo) return;
       bloomW = w; bloomH = h;
       if (!bloomTex) { bloomTex = gl.createTexture(); bloomFbo = gl.createFramebuffer(); }
+      gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, bloomTex);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -3370,10 +3559,48 @@
 
     var pointers = new Map();
     var pinchDist = 0;
-    function onPointerDown(e) {
+    var keysDown = new Map();
+    var shiftHeld = false;
+    var interactiveEnabled = options.interactive !== false;
+    var keyboardEnabled = options.keyboard !== undefined
+      ? !!options.keyboard : interactiveEnabled;
+    var keyboardTarget = options.keyboardTarget
+      || (options.fitWindow ? window : canvas);
+    var addedTabIndex = false;
+
+    function notifyStateChange() {
+      if (typeof options.onStateChange === 'function') {
+        options.onStateChange(getState());
+      }
+    }
+    function resetViewState() {
       dirty = true;
-      canvas.setPointerCapture(e.pointerId);
-      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      state.yaw = HOME.yaw; state.pitch = HOME.pitch; state.dist = HOME.dist;
+      state.velYaw = state.velPitch = 0;
+      motionPhase = 0;
+    }
+    function clearInputs() {
+      pointers.clear();
+      state.dragging = false;
+      pinchDist = 0;
+      keysDown.clear();
+      shiftHeld = false;
+    }
+
+    function onPointerDown(e) {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (keyboardEnabled) {
+        if (keyboardTarget === canvas && typeof canvas.focus === 'function') {
+          canvas.focus({ preventScroll: true });
+        } else if (document.activeElement && document.activeElement !== canvas
+                   && document.activeElement !== document.body
+                   && typeof document.activeElement.blur === 'function') {
+          document.activeElement.blur();
+        }
+      }
+      dirty = true;
+      try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, t: performance.now() });
       state.dragging = true;
       state.velYaw = state.velPitch = 0;
       if (pointers.size === 2) {
@@ -3382,11 +3609,13 @@
       }
     }
     function onPointerMove(e) {
-      dirty = true;
       if (!pointers.has(e.pointerId)) return;
+      dirty = true;
+      var now = performance.now();
       var prev = pointers.get(e.pointerId);
       var dx = e.clientX - prev.x, dy = e.clientY - prev.y;
-      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      var moveDt = clamp((now - prev.t) / 1000, 0.004, 0.05);
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, t: now });
       if (pointers.size === 2) {
         var pts = Array.from(pointers.values());
         var d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
@@ -3395,19 +3624,93 @@
       } else {
         state.yaw += dx * 0.008;
         state.pitch = clamp(state.pitch + dy * 0.006, -0.55, 1.42);
-        state.velYaw = dx * 0.008 * 60;
-        state.velPitch = dy * 0.006 * 60;
+        state.velYaw = clamp((dx * 0.008) / moveDt, -12, 12);
+        state.velPitch = clamp((dy * 0.006) / moveDt, -10, 10);
       }
     }
     function endPointer(e) {
+      var prev = pointers.get(e.pointerId);
+      if (prev && performance.now() - prev.t > 80) {
+        state.velYaw = state.velPitch = 0;
+      }
       pointers.delete(e.pointerId);
       if (pointers.size === 0) state.dragging = false;
       pinchDist = 0;
     }
+    function onDblClick() {
+      resetViewState();
+      notifyStateChange();
+    }
     function onWheel(e) {
       dirty = true;
       e.preventDefault();
-      state.dist = clamp(state.dist * (1 + Math.sign(e.deltaY) * 0.07), 2.9, 5.4);
+      var dy = e.deltaY;
+      if (e.deltaMode === 1) dy *= 16;
+      else if (e.deltaMode === 2) dy *= 300;
+      if (e.ctrlKey) dy *= 3.0;
+      var factor = Math.exp(clamp(dy, -240, 240) * 0.00075);
+      state.dist = clamp(state.dist * factor, 2.9, 5.4);
+    }
+
+    function isEditableElement(el) {
+      if (!el || !el.tagName) return false;
+      var tag = el.tagName.toUpperCase();
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+    }
+    function isInteractiveControl(el) {
+      if (!el) return false;
+      if (el.closest && el.closest('button, a, summary')) return true;
+      var tag = el.tagName ? el.tagName.toUpperCase() : '';
+      return tag === 'BUTTON' || tag === 'A';
+    }
+    function normalizeHoldKey(e) {
+      var code = e.code || '';
+      if (code === 'ArrowLeft' || code === 'KeyA') return 'left';
+      if (code === 'ArrowRight' || code === 'KeyD') return 'right';
+      if (code === 'ArrowUp' || code === 'KeyW') return 'up';
+      if (code === 'ArrowDown' || code === 'KeyS') return 'down';
+      if (e.key === '+' || e.key === '=' || code === 'NumpadAdd') return 'zoomIn';
+      if (e.key === '-' || e.key === '_' || code === 'NumpadSubtract') return 'zoomOut';
+      return '';
+    }
+    function hasHoldAction(action) {
+      var found = false;
+      keysDown.forEach(function (v) { if (v === action) found = true; });
+      return found;
+    }
+    function onKeyDown(e) {
+      if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (document.querySelector('dialog[open]')) return;
+      var target = e.target || document.activeElement;
+      if (isEditableElement(target)) return;
+      shiftHeld = !!e.shiftKey;
+      var hold = normalizeHoldKey(e);
+      if (hold) {
+        e.preventDefault();
+        dirty = true;
+        keysDown.set(e.code || e.key, hold);
+        state.velYaw = state.velPitch = 0;
+        return;
+      }
+      if (e.repeat) return;
+      var code = e.code || '';
+      if (code === 'Space' || e.key === ' ') {
+        if (isInteractiveControl(target)) return;
+        e.preventDefault();
+        dirty = true;
+        state.playing = !state.playing;
+        notifyStateChange();
+        return;
+      }
+      if (code === 'KeyR' || code === 'Digit0' || code === 'Numpad0') {
+        e.preventDefault();
+        resetViewState();
+        notifyStateChange();
+      }
+    }
+    function onKeyUp(e) {
+      shiftHeld = !!e.shiftKey;
+      keysDown.delete(e.code || e.key);
     }
 
     function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
@@ -3420,16 +3723,28 @@
       adaptHoldUntil = Math.max(adaptHoldUntil, performance.now() + ms);
     }
     function onVisibilityChange() {
-      if (!document.hidden) holdAdaptation(1000);
+      if (document.hidden) clearInputs();
+      else holdAdaptation(1000);
     }
 
-    if (options.interactive !== false) {
+    if (interactiveEnabled) {
       canvas.addEventListener('pointerdown', onPointerDown);
       canvas.addEventListener('pointermove', onPointerMove);
       canvas.addEventListener('pointerup', endPointer);
       canvas.addEventListener('pointercancel', endPointer);
+      canvas.addEventListener('lostpointercapture', endPointer);
+      canvas.addEventListener('dblclick', onDblClick);
       canvas.addEventListener('wheel', onWheel, { passive: false });
     }
+    if (keyboardEnabled) {
+      if (!canvas.hasAttribute('tabindex')) {
+        canvas.setAttribute('tabindex', '0');
+        addedTabIndex = true;
+      }
+      keyboardTarget.addEventListener('keydown', onKeyDown);
+      keyboardTarget.addEventListener('keyup', onKeyUp);
+    }
+    window.addEventListener('blur', clearInputs);
     document.addEventListener('visibilitychange', onVisibilityChange);
 
     var envParams = cloneParams(PRESETS[state.preset]);
@@ -3651,6 +3966,12 @@
       // ソフトウェア描画で静止中は、変化があったときだけ描く。
       // 毎フレーム描き続けるとメインスレッドが塞がり、クリックや
       // パネル操作がフレームの合間に入れなくなる
+      var keyYaw = (hasHoldAction('right') ? 1 : 0) - (hasHoldAction('left') ? 1 : 0);
+      var keyPitch = (hasHoldAction('down') ? 1 : 0) - (hasHoldAction('up') ? 1 : 0);
+      var keyZoom = (hasHoldAction('zoomOut') ? 1 : 0) - (hasHoldAction('zoomIn') ? 1 : 0);
+      var keyRotating = keyYaw !== 0 || keyPitch !== 0;
+      var keyActive = keyRotating || keyZoom !== 0;
+      if (keyActive) dirty = true;
       if (softwareGL && !state.playing && !state.dragging
           && !envAnim && !dirty) return;
       var drawInterval = softwareGL && precompileProgram ? 450 : 90;
@@ -3694,10 +4015,20 @@
           }
         }
       }
-      if (state.playing && !state.dragging) {
+      if (keyRotating) {
+        var fine = shiftHeld ? 0.38 : 1.0;
+        state.yaw += keyYaw * 1.55 * fine * dt;
+        state.pitch = clamp(state.pitch + keyPitch * 1.15 * fine * dt, -0.55, 1.42);
+        state.velYaw = state.velPitch = 0;
+      }
+      if (keyZoom !== 0) {
+        var fineZ = shiftHeld ? 0.45 : 1.0;
+        state.dist = clamp(state.dist * Math.exp(keyZoom * 0.95 * fineZ * dt), 2.9, 5.4);
+      }
+      if (state.playing && !state.dragging && !keyRotating) {
         motionPhase += dt * state.speed * 2.0;
       }
-      if (!state.dragging) {
+      if (!state.dragging && !keyRotating) {
         if (Math.abs(state.velYaw) > 0.001 || Math.abs(state.velPitch) > 0.001) {
           state.yaw += state.velYaw * dt;
           state.pitch = clamp(state.pitch + state.velPitch * dt, -0.55, 1.42);
@@ -3747,6 +4078,17 @@
         var e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
         envParams = lerpParams(envAnim.from, envAnim.to, e);
         if (t >= 1) envAnim = null;
+      }
+      bakeEnvIfNeeded();
+      gl.useProgram(prog);
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.enableVertexAttribArray(aPos);
+      gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+      if (envOK && U.uEnvTex !== null && U.uEnvTex !== undefined) {
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, envTex);
+        gl.uniform1i(U.uEnvTex, 1);
+        gl.activeTexture(gl.TEXTURE0);
       }
       uploadEnv();
       if (bloomOK) {
@@ -3893,10 +4235,16 @@
       setPlaying: function (on) { dirty = true; state.playing = !!on; return state.playing; },
       togglePlaying: function () { dirty = true; state.playing = !state.playing; return state.playing; },
       resetView: function () {
+        resetViewState();
+      },
+      setView: function (view) {
+        if (!view) return getState();
         dirty = true;
-        state.yaw = HOME.yaw; state.pitch = HOME.pitch; state.dist = HOME.dist;
+        if (view.yaw !== undefined) state.yaw = numOr(view.yaw, state.yaw);
+        if (view.pitch !== undefined) state.pitch = clamp(numOr(view.pitch, state.pitch), -0.55, 1.42);
+        if (view.dist !== undefined) state.dist = clamp(numOr(view.dist, state.dist), 2.9, 5.4);
         state.velYaw = state.velPitch = 0;
-        motionPhase = 0;
+        return getState();
       },
       newIndividual: function () {
         dirty = true;
@@ -3914,12 +4262,25 @@
         cancelAnimationFrame(rafId);
         if (resizeObserver) resizeObserver.disconnect();
         window.removeEventListener('resize', onResize);
+        window.removeEventListener('blur', clearInputs);
         document.removeEventListener('visibilitychange', onVisibilityChange);
-        canvas.removeEventListener('pointerdown', onPointerDown);
-        canvas.removeEventListener('pointermove', onPointerMove);
-        canvas.removeEventListener('pointerup', endPointer);
-        canvas.removeEventListener('pointercancel', endPointer);
-        canvas.removeEventListener('wheel', onWheel);
+        if (interactiveEnabled) {
+          canvas.removeEventListener('pointerdown', onPointerDown);
+          canvas.removeEventListener('pointermove', onPointerMove);
+          canvas.removeEventListener('pointerup', endPointer);
+          canvas.removeEventListener('pointercancel', endPointer);
+          canvas.removeEventListener('lostpointercapture', endPointer);
+          canvas.removeEventListener('dblclick', onDblClick);
+          canvas.removeEventListener('wheel', onWheel);
+        }
+        if (keyboardEnabled) {
+          keyboardTarget.removeEventListener('keydown', onKeyDown);
+          keyboardTarget.removeEventListener('keyup', onKeyUp);
+          if (addedTabIndex) canvas.removeAttribute('tabindex');
+        }
+        if (envTex) gl.deleteTexture(envTex);
+        if (envFbo) gl.deleteFramebuffer(envFbo);
+        if (envProg) gl.deleteProgram(envProg);
       }
     };
     api.setDispersion = api.setFire;
