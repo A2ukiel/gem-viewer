@@ -13,7 +13,7 @@ import {
   registerCut
 } from './cuts.js';
 import { STONES, MATERIAL_TYPES, registerMaterialType, registerStone } from './stones.js';
-import { PRESETS } from './lighting.js';
+import { PRESETS, BACKGROUNDS } from './lighting.js';
 import { INCLUSION_RECIPES, registerInclusionRecipe } from './inclusions.js';
 import { CUSTOM_EFFECTS, CUSTOM_PATTERNS, CUSTOM_TINTS } from './custom.js';
 import { loadShaders, getCachedShaders } from './shader-loader.js';
@@ -54,6 +54,7 @@ export const GemRenderer = {
   customPatterns: CUSTOM_PATTERNS,
   customTints: CUSTOM_TINTS,
   lightingPresets: PRESETS,
+  backgrounds: BACKGROUNDS,
   inclusionRecipes: INCLUSION_RECIPES,
   registerInclusionRecipe
 };
@@ -64,6 +65,7 @@ export {
   CUTS,
   STONES,
   PRESETS,
+  BACKGROUNDS,
   MATERIAL_TYPES,
   INCLUSION_RECIPES,
   CUSTOM_EFFECTS,

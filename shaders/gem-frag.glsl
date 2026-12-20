@@ -53,6 +53,8 @@ uniform vec3 uCustomTint;
 uniform float uCustomTintAmt;
 uniform float uCustomHue;
 uniform sampler2D uEnvTex;
+uniform float uInclType;
+uniform float uBgMode;
 uniform float uHyperReal;
 uniform vec3 uKickerDir;
 
@@ -642,10 +644,35 @@ vec3 traceChannel(vec3 ro, vec3 rd, vec4 entry, float ior, int chan){
 #endif
 
 vec3 background(vec2 uv, vec3 rd){
-  vec3 c = mix(uBgBottom, uBgTop, smoothstep(-1.0, 1.0, uv.y));
+  vec2 dUv = uv - vec2(0.0, uYOffset);
+  float dist2 = dot(dUv, dUv);
+  vec3 c = mix(uBgBottom, uBgTop, smoothstep(-0.95, 0.95, uv.y));
+  if(uBgMode > 0.5 && uBgMode < 1.5){
+    // 黒ベルベット：微細なビロード粒子と中央スポット
+    float grain = vnoise(vec3(uv * 28.0, 1.3)) * 0.5 + vnoise(vec3(uv * 62.0, 4.7)) * 0.5;
+    c *= 0.82 + 0.36 * grain;
+    c += vec3(0.018, 0.016, 0.022) * exp(-dist2 * 1.9);
+  } else if(uBgMode > 1.5 && uBgMode < 2.5){
+    // ギャラリー：柔らかな白〜淡灰のスタジオグラデーション（ビネットは控えめ）
+    c += vec3(0.06, 0.06, 0.065) * exp(-dist2 * 1.35);
+    c += uHalo * exp(-dist2 * 2.4);
+    float vigG = 1.0 - 0.14 * dot(uv * vec2(0.72, 1.0), uv * vec2(0.72, 1.0));
+    return c * max(vigG, 0.72);
+  } else if(uBgMode > 2.5 && uBgMode < 3.5){
+    // 深紺ナイト：柔らかな星雲グラデーション
+    float neb = fbm(vec3(uv * 1.55 + vec2(1.2, 0.4), 2.1));
+    c += mix(vec3(0.015, 0.04, 0.12), vec3(0.06, 0.03, 0.11), neb)
+       * smoothstep(0.32, 0.86, neb) * exp(-dist2 * 0.42);
+  } else if(uBgMode > 3.5){
+    // 大理石：ダークスレート調の穏やかな脈模様
+    float w1 = fbm(vec3(uv * 1.9 + vec2(0.7, -0.3), 1.0));
+    float w2 = fbm(vec3(uv * 3.8 + vec2(w1 * 1.6, 2.4), 3.1));
+    float vein = pow(1.0 - abs(sin((uv.x * 2.4 + uv.y * 1.5 + w1 * 2.6 + w2 * 0.9) * 2.1)), 9.0);
+    c = mix(c * 0.86, c * 1.24 + vec3(0.04, 0.042, 0.048), vein * 0.65);
+    c *= 0.90 + 0.18 * w2;
+  }
   // 石の背後の柔らかい光の輪
-  float halo = exp(-dot(uv - vec2(0.0, uYOffset), uv - vec2(0.0, uYOffset)) * 2.6);
-  c += uHalo * halo;
+  c += uHalo * exp(-dist2 * 2.6);
   float vig = 1.0 - 0.42 * dot(uv * vec2(0.72, 1.0), uv * vec2(0.72, 1.0));
   return c * max(vig, 0.25);
 }

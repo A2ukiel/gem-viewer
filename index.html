@@ -414,30 +414,13 @@
   }
 
 
-  .lib-dialog {
-    width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 48px);
-    overflow: auto; border-radius: 18px; padding: 20px 22px 18px;
-    border: 1px solid rgba(201,168,106,.38);
-    border-color: color-mix(in srgb, var(--accent) 42%, transparent);
-    background: rgba(7, 10, 17, .97); color: #ddd6c6;
-    box-shadow: 0 24px 70px rgba(0,0,0,.6);
-  }
-  .lib-dialog::backdrop { background: rgba(3,5,9,.66); }
-  .lib-dialog h2 {
-    margin: 0 0 8px; font-weight: 500; letter-spacing: .12em; font-size: 17px;
-    font-family: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", serif; color: #f3eee1;
-  }
-  .lib-dialog p { margin: 0 0 12px; font-size: 12.5px; line-height: 1.85; color: #b7b09c; }
-  .lib-dialog pre {
-    margin: 0 0 14px; padding: 12px 14px; border-radius: 12px;
-    white-space: pre-wrap; overflow-wrap: anywhere;
-    background: rgba(255,255,255,.045); border: 1px solid rgba(255,255,255,.09);
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    font-size: 11.5px; line-height: 1.7; color: #e6dfc9;
-    -webkit-user-select: text; user-select: text;
-  }
-  .lib-dialog .lib-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-  .lib-dialog a.btn { text-decoration: none; display: inline-flex; align-items: center; }
+  /* 明るい背景（ギャラリー）時のテキスト可読性 */
+  body[data-bg="gallery"] .caption h1 { color: #1f2430; }
+  body[data-bg="gallery"] .caption .sub { color: #404754; }
+  body[data-bg="gallery"] .caption .spec { color: #4c5563; }
+  body[data-bg="gallery"] .caption .spec-note { color: #5b6575; }
+  body[data-bg="gallery"] .version { color: #555e6e; }
+  body[data-bg="gallery"] .hint { color: #4e5868; }
 
   @media (max-width: 640px) {
     .caption { left: 16px; right: 16px; }
@@ -504,7 +487,7 @@
   </div>
 </header>
 
-<div class="version">12月20日版5 ・ 全23種＋カスタム</div>
+<div class="version">12月20日版6 ・ 透明11種統一＋背景切替</div>
 <div class="hint">ドラッグ／矢印・WASDでX・Y回転（Shift+ドラッグ／Q・EでZ回転）<br>ホイール／＋−で拡大・ダブルクリック／Rでリセット<br>Spaceで停止・[ ]で石種・1–4でカット・Lで照明</div>
 
 <div class="panel" role="group" aria-label="表示の調整">
@@ -597,7 +580,6 @@
       </div>
       <div class="group">
         <button class="btn" id="newIndividualBtn" type="button" title="新しい個体 (N)">新しい個体</button>
-        <button class="btn" id="libraryBtn" type="button">ライブラリ</button>
       </div>
     </div>
     <div class="sheet-pane" data-pane="light" role="tabpanel" hidden>
@@ -614,6 +596,16 @@
         <div class="seg" id="tonemapSeg">
           <button type="button" data-tonemap="agx" aria-pressed="true" title="AgX（美観・商業写真）：ソフト吸収・死角救済・追従キッカー・スターグレア">AgX</button>
           <button type="button" data-tonemap="neutral" aria-pressed="false" title="忠実（物理寄り）：純Beer-Lambert吸収・救済オフ・Khronos PBR Neutral">忠実</button>
+        </div>
+      </div>
+      <div class="group" style="flex-basis:100%;justify-content:center;">
+        <span class="label">背景</span>
+        <div class="seg" id="bgSeg">
+          <button type="button" data-bg="studio" aria-pressed="true">スタジオ</button>
+          <button type="button" data-bg="velvet" aria-pressed="false">ベルベット</button>
+          <button type="button" data-bg="gallery" aria-pressed="false">ギャラリー</button>
+          <button type="button" data-bg="midnight" aria-pressed="false">深紺</button>
+          <button type="button" data-bg="marble" aria-pressed="false">大理石</button>
         </div>
       </div>
     </div>
@@ -667,77 +659,6 @@
   <div class="stone-menu" id="stoneMenu" role="group" aria-label="石種を選ぶ" hidden></div>
 </div>
 
-<dialog class="lib-dialog" id="libraryDialog" aria-labelledby="libraryTitle">
-  <h2 id="libraryTitle">描画ライブラリ</h2>
-  <p>宝石の描画処理は ES Modules（<strong>src/</strong>）と GLSL シェーダー（<strong>shaders/</strong>）に分離されています。
-     カット平面生成・カボション／球体形状・石種パラメータ表・内包物レシピ・照明環境・
-     WebGL2/HDR 描画エンジン（光線追跡と8波長分光吸収、ハイブリッド照明、AgX / Khronos PBR Neutral、
-     FXAA、解像度自動調整）・操作APIの層構成です。旧単一ファイル版 <code>assets/gem-renderer.js</code> も互換用に保持しています。</p>
-  <pre>&lt;canvas id="gem" style="width:100%;height:100%;display:block"&gt;&lt;/canvas&gt;
-&lt;script src="gem-renderer.js"&gt;&lt;/script&gt;
-&lt;script&gt;
-  var viewer = GemRenderer.create(document.getElementById('gem'), {
-    stone: 'diamond', cut: 'round', lighting: 'sunset'
-  });
-  viewer.setStone('emerald');
-  viewer.setStone('opal');     // 遊色（自動でカボション）
-  viewer.setStone('cats-eye'); // 光の帯（自動でカボション）
-  viewer.setStone('moonstone');    // シラー
-  viewer.setStone('labradorite');  // 青・緑・金の閃光
-  viewer.setStone('star-sapphire'); // 6条の星
-  viewer.setStone('tiger-eye');    // 縞と光の帯
-  viewer.setStone('turquoise');    // マトリックス
-  viewer.setStone('lapis-lazuli'); // パイライト粒
-  viewer.setStone('malachite');    // 同心円状の縞
-  viewer.setStone('jade');         // 半透明の緑
-  viewer.setStone('obsidian');     // ガラス光沢
-  viewer.setStone('pearl');        // 球体・虹色干渉（爪台座なし）
-  viewer.setCustom({ base: 'diamond', shape: 'round',
-                     effects: ['opal'], pattern: 'none' }); // ダイヤ＋遊色
-  viewer.setCustom({ base: 'sapphire', shape: 'round',
-                     effects: ['band'], pattern: 'silk' }); // サファイア＋帯
-  viewer.setCut('princess');
-  viewer.setCut('cabochon');   // 透明石の研磨ドーム
-  viewer.setLighting('daylight');
-  viewer.setFire(2.6);
-  viewer.setInclusion(1.0);
-  viewer.setSway(0.55);
-  viewer.setView({ pitch: 1.22, yaw: 0.35, roll: 0 });
-  viewer.setPlaying(false);
-  viewer.resetView();
-  viewer.newIndividual();
-&lt;/script&gt;</pre>
-  <p>石種定義には材質タイプ（materialType）があり、透明ファセット
-     （faceted-transparent）のほか、不透明・半透明系として遊色
-     （play-of-color）、シャトヤンシー（chatoyant）、シラー
-     （adularescent）、ラブラドル閃光（labradorescent）、アステリズム
-     （asterism）、模様のある不透明石（opaque-pattern）、半透明
-     （translucent）、ガラス質（vitreous）、真珠層の干渉（nacreous）が
-     実装済みです。不透明・半透明系はカット指定によらず形状が固定され、
-     真珠だけ本来の球体（ビーズ）で描かれ、他はカボション形状で描かれます。
-     地色と奥行き、視線と光源で変わる方向性効果、模様、表面光沢、個体シードの
-     共通枠組みを石種ごとに使い分けます。ファイアは
-     遊色・シラー・閃光・星・帯・干渉などの強さ、内包物はパッチ・繊維・
-     模様の量として効きます。石種は透明系11種と不透明・半透明系12種です。</p>
-  <p>これとは別に「カスタム」という枠があり、<strong>setCustom({...})</strong> で
-     ベース石（既存石の屈折率・分散・吸収曲線・地色の土台）、形状
-     （ラウンド／エメラルド／プリンセス／カボション／球体）、光学効果
-     （遊色パッチ・光の帯・シラー・閃光・スター・真珠干渉。複数同時可）、
-     模様・内包物（なし／雲／シルク／チューブ／マトリックス／縞／
-     パイライト粒／ピンポイント）、色味プリセットと色相、屈折率と分散を
-     組み合わせられます。透明ベースではファセット形状でも効果を層として
-     重ねられ、不透明ベースでも形状を自由に選べます。カスタムでは
-     ファイアが効果の強さ、内包物が模様の量として効きます。
-     現在の設定は getState().custom / getCustom() で取得できます。
-     カスタムは「宝石を生成」押下時に、選択されたベース・形状・模様・効果だけを
-     最小シェーダとしてコンパイルするため読み込みが軽量です。
-     色味・色相・屈折率・分散など数値のみの変更は再コンパイル不要で即時反映されます。</p>
-  <div class="lib-actions">
-    <a class="btn" href="assets/gem-renderer.js" download="gem-renderer.js">gem-renderer.js をダウンロード</a>
-    <button class="btn" id="libraryCloseBtn" type="button">閉じる</button>
-  </div>
-</dialog>
-
 <div id="gemLoader" class="gem-loader is-visible" data-mode="boot" role="status" aria-live="polite" aria-atomic="true">
   <div class="gem-loader-card">
     <svg class="gem-loader-icon" viewBox="0 0 48 48" fill="none" aria-hidden="true">
@@ -758,8 +679,8 @@
 
 <!-- ES Modules 構成（src/ + shaders/）。ビルド不要で GitHub Pages 上で直接動作 -->
 <script type="module">
-import { GemRenderer } from './src/index.js?v=20261220-dock-custom';
-import { createGemLoading } from './src/loading.js?v=20261220-dock-custom';
+import { GemRenderer } from './src/index.js?v=20261220-v6';
+import { createGemLoading } from './src/loading.js?v=20261220-v6';
 
 (function () {
   'use strict';
@@ -795,7 +716,7 @@ import { createGemLoading } from './src/loading.js?v=20261220-dock-custom';
       stone: 'opal', cut: 'round', lighting: 'spot',
       fire: 2.6, sway: 0.55, inclusion: 1.0, pedestal: false, fitWindow: true,
       asyncInit: true,
-      shaderVersion: '20261220-dock-custom',
+      shaderVersion: '20261220-v6',
       onStateChange: function (st) { syncPause(st.playing); },
       // 非同期コンパイル完了時にキャプションとローディング表示を更新する
       onProgramChange: function (info) {
@@ -1156,7 +1077,6 @@ import { createGemLoading } from './src/loading.js?v=20261220-dock-custom';
       return;
     }
     if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
-    if (libraryDialog && libraryDialog.open) return;
     var target = e.target;
     if (target && target.tagName &&
         (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable)) {
@@ -1377,6 +1297,15 @@ import { createGemLoading } from './src/loading.js?v=20261220-dock-custom';
     var mode = viewer.setTonemap(btn.dataset.tonemap);
     syncSeg(tonemapSeg, 'tonemap', mode);
   });
+  var bgSeg = document.getElementById('bgSeg');
+  bgSeg.addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-bg]');
+    if (!btn) return;
+    var bg = viewer.setBackground(btn.dataset.bg);
+    document.body.dataset.bg = bg.key;
+    syncSeg(bgSeg, 'bg', bg.key);
+  });
+  document.body.dataset.bg = viewer.getState().background || 'studio';
 
   function bindSlider(id, outId, prefix, apply) {
     var input = document.getElementById(id);
@@ -1447,19 +1376,6 @@ import { createGemLoading } from './src/loading.js?v=20261220-dock-custom';
     if (!document.hidden) syncAngleSliders(false);
     requestAnimationFrame(tickAngles);
   })();
-
-  /* ライブラリのダウンロードと使用例 */
-  var libraryDialog = document.getElementById('libraryDialog');
-  document.getElementById('libraryBtn').addEventListener('click', function () {
-    if (typeof libraryDialog.showModal === 'function') libraryDialog.showModal();
-    else libraryDialog.setAttribute('open', '');
-  });
-  document.getElementById('libraryCloseBtn').addEventListener('click', function () {
-    libraryDialog.close();
-  });
-  libraryDialog.addEventListener('click', function (e) {
-    if (e.target === libraryDialog) libraryDialog.close();
-  });
 
   syncCaption();
   if (!viewer.getState().compiling) {

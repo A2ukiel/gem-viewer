@@ -5,8 +5,8 @@
  */
 import { CUTS, planeDataOf } from './cuts.js';
 import { STONES, MATERIAL_TYPES, MATERIAL_CODE } from './stones.js';
-import { INCLUSION_RECIPES } from './inclusions.js';
-import { SPECTRAL_RGB, PRESETS, cloneParams, lerpParams } from './lighting.js';
+import { INCLUSION_RECIPES, TRANSPARENT_UNIFIED_INDEX, TRANSPARENT_UNIFIED_RECIPE } from './inclusions.js';
+import { SPECTRAL_RGB, PRESETS, BACKGROUNDS, cloneParams, lerpParams } from './lighting.js';
 import {
   CUSTOM_EFFECTS,
   CUSTOM_PATTERNS,
@@ -35,7 +35,7 @@ const UNIFORM_NAMES = [
   'uMaterial', 'uShape',
   'uCustom', 'uCustomBaseMaterial', 'uCustomEffectsA', 'uCustomEffectsB',
   'uCustomPattern', 'uCustomTint', 'uCustomTintAmt', 'uCustomHue', 'uEnvTex',
-  'uHyperReal', 'uKickerDir'
+  'uHyperReal', 'uKickerDir', 'uInclType', 'uBgMode'
 ];
 
 const HOME = { yaw: 0.35, pitch: 1.22, roll: 0, dist: 3.7 };
@@ -138,6 +138,7 @@ export function createEngine(canvas, opts, shaders) {
     dispersion: numOr(options.dispersion, numOr(options.fire, 2.6)),
     inclusion: numOr(options.inclusion, 1.0),
     preset: findIndex(PRESETS, options.lighting, 0, '照明'),
+    background: findIndex(BACKGROUNDS, options.background, 0, '背景'),
     stone: findIndex(STONES, options.stone, 10, '石種'),
     cut: findIndex(CUTS, options.cut, 0, 'カット'),
     custom: initialCustom,
@@ -228,10 +229,19 @@ export function createEngine(canvas, opts, shaders) {
     }
   }
 
+  function canUnifyTransparent(stone) {
+    return !softwareGL
+      && stone.materialType === 'faceted-transparent'
+      && TRANSPARENT_UNIFIED_INDEX[stone.inclusion || stone.key] !== undefined;
+  }
+
   function programKeyFor(stone) {
     const isCustomStone = stone.materialType === 'custom';
     const customCfg = isCustomStone && stone.custom ? stone.custom : defaultCustomConfig();
     if (!isCustomStone) {
+      if (canUnifyTransparent(stone)) {
+        return 'transparent-unified';
+      }
       if (stone.materialType === 'faceted-transparent' || INCLUSION_RECIPES[stone.inclusion || stone.key]) {
         return stone.key;
       }
@@ -303,7 +313,9 @@ export function createEngine(canvas, opts, shaders) {
       recipe = { inclBody: 'return vec3(0.0, 0.0, 1.0);', crackBody: '' };
     }
     const isCustomStone = stone.materialType === 'custom';
+    const unifyTransparent = !isCustomStone && canUnifyTransparent(stone);
     const customCfg = isCustomStone && stone.custom ? stone.custom : defaultCustomConfig();
+    if (unifyTransparent) recipe = TRANSPARENT_UNIFIED_RECIPE;
 
     let customCat = '';
     if (isCustomStone) {
@@ -523,31 +535,60 @@ export function createEngine(canvas, opts, shaders) {
     gl.uniform1f(U.uBound2, cut.bound * cut.bound);
   }
 
+  function effectiveEnvParams() {
+    const bg = BACKGROUNDS[state.background] || BACKGROUNDS[0];
+    const add = bg.envBaseAdd || [0, 0, 0];
+    return {
+      rotX: envParams.rotX,
+      sharp: envParams.sharp,
+      intensity: envParams.intensity,
+      sparkle: envParams.sparkle,
+      strip: envParams.strip,
+      soft: envParams.soft,
+      shadow: envParams.shadow,
+      motion: envParams.motion,
+      spectrum: envParams.spectrum,
+      tint: envParams.tint,
+      base: [
+        Math.max(0.002, envParams.base[0] + add[0]),
+        Math.max(0.002, envParams.base[1] + add[1]),
+        Math.max(0.002, envParams.base[2] + add[2])
+      ],
+      bgTop: bg.bgTop || envParams.bgTop,
+      bgBottom: bg.bgBottom || envParams.bgBottom,
+      haloTint: envParams.haloTint,
+      bgMode: bg.mode,
+      haloScale: bg.haloScale === undefined ? 1.0 : bg.haloScale
+    };
+  }
+
   function uploadEnv() {
     if (!prog) return;
     gl.useProgram(prog);
-    gl.uniform4fv(U.uSpecA, envParams.spectrum.slice(0, 4));
-    gl.uniform4fv(U.uSpecB, envParams.spectrum.slice(4, 8));
-    gl.uniform3fv(U.uTint, envParams.tint);
-    gl.uniform3fv(U.uBase, envParams.base);
-    gl.uniform1f(U.uSharpScale, envParams.sharp);
-    gl.uniform1f(U.uIntScale, envParams.intensity);
-    gl.uniform1f(U.uEnvRotX, envParams.rotX);
-    gl.uniform1f(U.uSparkle, envParams.sparkle);
-    gl.uniform1f(U.uStrip, envParams.strip);
-    gl.uniform1f(U.uSoft, envParams.soft);
-    gl.uniform1f(U.uShadow, envParams.shadow);
-    const m = envParams.motion;
+    const ep = effectiveEnvParams();
+    gl.uniform4fv(U.uSpecA, ep.spectrum.slice(0, 4));
+    gl.uniform4fv(U.uSpecB, ep.spectrum.slice(4, 8));
+    gl.uniform3fv(U.uTint, ep.tint);
+    gl.uniform3fv(U.uBase, ep.base);
+    gl.uniform1f(U.uSharpScale, ep.sharp);
+    gl.uniform1f(U.uIntScale, ep.intensity);
+    gl.uniform1f(U.uEnvRotX, ep.rotX);
+    gl.uniform1f(U.uSparkle, ep.sparkle);
+    gl.uniform1f(U.uStrip, ep.strip);
+    gl.uniform1f(U.uSoft, ep.soft);
+    gl.uniform1f(U.uShadow, ep.shadow);
+    const m = ep.motion;
     gl.uniform2f(U.uEnvSway, Math.sin(envTime * 0.13) * m, Math.sin(envTime * 0.091 + 1.7) * m * 0.55);
     gl.uniform2f(U.uHeadSway, Math.sin(envTime * 0.07 + 0.6) * m * 0.9, Math.cos(envTime * 0.057) * m * 0.5);
-    gl.uniform3fv(U.uBgTop, envParams.bgTop);
-    gl.uniform3fv(U.uBgBottom, envParams.bgBottom);
+    gl.uniform3fv(U.uBgTop, ep.bgTop);
+    gl.uniform3fv(U.uBgBottom, ep.bgBottom);
+    gl.uniform1f(U.uBgMode, ep.bgMode);
     const stone = effectiveStone();
     const halo = stone.halo;
     gl.uniform3fv(U.uHalo, [
-      halo[0] * envParams.haloTint[0] * 1.18,
-      halo[1] * envParams.haloTint[1] * 1.18,
-      halo[2] * envParams.haloTint[2] * 1.18
+      halo[0] * ep.haloTint[0] * 1.18 * ep.haloScale,
+      halo[1] * ep.haloTint[1] * 1.18 * ep.haloScale,
+      halo[2] * ep.haloTint[2] * 1.18 * ep.haloScale
     ]);
     const tint = [0, 0, 0];
     for (let i = 0; i < 8; i++) {
@@ -566,6 +607,8 @@ export function createEngine(canvas, opts, shaders) {
     const stone = effectiveStone();
     const isCustom = stone.key === 'custom';
     gl.uniform1f(U.uMaterial, shaderCodeOf(stone));
+    const inclIdx = TRANSPARENT_UNIFIED_INDEX[stone.inclusion || stone.key];
+    gl.uniform1f(U.uInclType, inclIdx !== undefined ? inclIdx : 0);
     gl.uniform1f(U.uCustom, isCustom ? 1 : 0);
     gl.uniform1f(U.uCustomBaseMaterial, isCustom ? stone.baseShaderCode : 0);
     const eff = isCustom ? state.custom.effects : [];
@@ -666,6 +709,8 @@ export function createEngine(canvas, opts, shaders) {
       baseMaterialType: stone.key === 'custom' ? stone.baseMaterialType : (stone.materialType || 'faceted-transparent'),
       lighting: PRESETS[state.preset].key,
       lightingIndex: state.preset,
+      background: BACKGROUNDS[state.background].key,
+      backgroundIndex: state.background,
       tonemap: state.tonemap,
       isWebGL2,
       hdr: hdrOutEnabled,
@@ -842,7 +887,7 @@ export function createEngine(canvas, opts, shaders) {
       if (t >= 1) envAnim = null;
     }
 
-    envMap.bakeIfNeeded(envParams, canvas.width, canvas.height);
+    envMap.bakeIfNeeded(effectiveEnvParams(), canvas.width, canvas.height);
 
     gl.useProgram(prog);
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
@@ -1039,6 +1084,11 @@ export function createEngine(canvas, opts, shaders) {
         envAnim = { from: cloneParams(envParams), to: PRESETS[state.preset], start: performance.now() };
       }
       return PRESETS[state.preset];
+    },
+    setBackground(keyOrIndex) {
+      dirty = true;
+      state.background = findIndex(BACKGROUNDS, keyOrIndex, state.background, '背景');
+      return BACKGROUNDS[state.background];
     },
     setTonemap(mode) {
       dirty = true;

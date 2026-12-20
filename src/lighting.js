@@ -63,10 +63,31 @@ function lerpParams(a, b, t) {
   return out;
 }
 
+/* 背景プリセット。mode はシェーダーの background() 演出番号。
+   studio は照明プリセットの bgTop / bgBottom に連動し、
+   他は独自の背景色と環境光の軽連動（envBoost / bgEnvMix）を持つ。 */
+var BACKGROUNDS = [
+  { key: 'studio', label: 'スタジオ', mode: 0, darkText: false,
+    bgTop: null, bgBottom: null, haloScale: 1.0, envBaseAdd: [0, 0, 0] },
+  { key: 'velvet', label: 'ベルベット', mode: 1, darkText: false,
+    bgTop: [0.020, 0.018, 0.028], bgBottom: [0.005, 0.005, 0.009],
+    haloScale: 0.55, envBaseAdd: [-0.006, -0.006, -0.008] },
+  { key: 'gallery', label: 'ギャラリー', mode: 2, darkText: true,
+    bgTop: [0.68, 0.70, 0.74], bgBottom: [0.46, 0.49, 0.54],
+    haloScale: 0.18, envBaseAdd: [0.10, 0.105, 0.115] },
+  { key: 'midnight', label: '深紺', mode: 3, darkText: false,
+    bgTop: [0.032, 0.068, 0.165], bgBottom: [0.007, 0.012, 0.038],
+    haloScale: 1.10, envBaseAdd: [0.0, 0.008, 0.024] },
+  { key: 'marble', label: '大理石', mode: 4, darkText: false,
+    bgTop: [0.13, 0.135, 0.15], bgBottom: [0.055, 0.058, 0.068],
+    haloScale: 0.42, envBaseAdd: [0.016, 0.016, 0.020] }
+];
+
 export {
   SPECTRAL_RGB,
   makePreset,
   PRESETS,
+  BACKGROUNDS,
   cloneParams,
   lerpParams
 };

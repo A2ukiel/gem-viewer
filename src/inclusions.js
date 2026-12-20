@@ -152,11 +152,29 @@ var CRACK_BODIES = [
    crackBody が crackPlanes の本体（割れ面の鏡面反射）。
    石種定義の inclusion キーで引くので、石種とレシピは独立に増やせる */
 var INCLUSION_RECIPES = {};
-['diamond', 'ruby', 'sapphire', 'emerald', 'amethyst', 'aquamarine',
- 'blue-topaz', 'garnet', 'peridot', 'alexandrite', 'sphene'
-].forEach(function (key, i) {
+var TRANSPARENT_KEYS = [
+  'diamond', 'ruby', 'sapphire', 'emerald', 'amethyst', 'aquamarine',
+  'blue-topaz', 'garnet', 'peridot', 'alexandrite', 'sphene'
+];
+var TRANSPARENT_UNIFIED_INDEX = {};
+TRANSPARENT_KEYS.forEach(function (key, i) {
   INCLUSION_RECIPES[key] = { inclBody: INCL_BODIES[i], crackBody: CRACK_BODIES[i] };
+  TRANSPARENT_UNIFIED_INDEX[key] = i;
 });
+// 透明ファセット11種を uInclType（0..10）で1本にまとめたレシピ。
+// 2石目〜11石目への切り替え時の再コンパイル待ちをゼロにする。
+var TRANSPARENT_UNIFIED_RECIPE = {
+  inclBody: TRANSPARENT_KEYS.map(function (key, i) {
+    var head = i === 0 ? 'if(uInclType < 0.5){'
+      : (i === TRANSPARENT_KEYS.length - 1 ? 'else {' : 'else if(uInclType < ' + (i + 0.5).toFixed(1) + '){');
+    return head + '\n' + INCL_BODIES[i] + '\n}';
+  }).join('\n'),
+  crackBody: TRANSPARENT_KEYS.map(function (key, i) {
+    var head = i === 0 ? 'if(uInclType < 0.5){'
+      : (i === TRANSPARENT_KEYS.length - 1 ? 'else {' : 'else if(uInclType < ' + (i + 0.5).toFixed(1) + '){');
+    return head + '\n' + CRACK_BODIES[i] + '\n}';
+  }).join('\n')
+};
 function registerInclusionRecipe(key, recipe) {
   if (!key || !recipe || !recipe.inclBody || !recipe.crackBody) {
     throw new Error('内包物レシピには inclBody と crackBody が必要です');
@@ -259,6 +277,8 @@ export {
   INCL_BODIES,
   CRACK_BODIES,
   INCLUSION_RECIPES,
+  TRANSPARENT_UNIFIED_INDEX,
+  TRANSPARENT_UNIFIED_RECIPE,
   CUSTOM_UNIFIED_RECIPE,
   registerInclusionRecipe
 };
