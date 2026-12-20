@@ -59,7 +59,8 @@ var CUSTOM_CORES = [
   { key: 'none', label: 'なし', color: [1.0, 1.0, 1.0] },
   { key: 'pulse', label: '脈動コア', color: [0.32, 0.88, 1.00] },
   { key: 'flame', label: '封炎', color: [1.00, 0.60, 0.18] },
-  { key: 'metal', label: '液体金属', color: [0.88, 0.93, 1.00] }
+  { key: 'metal', label: '液体金属', color: [0.88, 0.93, 1.00] },
+  { key: 'star', label: '星空', color: [0.62, 0.72, 1.00] }
 ];
 
 function defaultCustomConfig() {

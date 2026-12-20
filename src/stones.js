@@ -293,7 +293,7 @@ var STONES = [
     formNote: '真珠光沢', fireLabel: '干渉', inclLabel: '色ムラ',
     specMain: '屈折率 約1.53 ／ 真珠層の干渉 ／ アラゴナイト',
     specNote: '柔らかい虹色のオリエントと面で光る真珠光沢' },
-  // ファンタジー内部コア3種（通常石にはスタブが入り影響ゼロ）
+  // ファンタジー内部コア4種（通常石にはスタブが入り影響ゼロ）
   { key: 'core-pulse', materialType: 'faceted-transparent', inclusion: 'custom-none', group: 'fantasy',
     fantasyCore: 'pulse', coreColor: [0.32, 0.88, 1.00], coreStrength: 1.0,
     title: '脈動コア', short: '脈動コア',
@@ -333,6 +333,19 @@ var STONES = [
     fireLabel: '金属光沢', inclLabel: '曇り',
     specMain: 'ファンタジー ／ 液体金属内包 ／ 屈折率 2.08',
     specNote: '透明な結晶の中で融合・分離する水銀状の液体金属ドロップ' },
+  { key: 'core-star', materialType: 'faceted-transparent', inclusion: 'custom-none', group: 'fantasy',
+    fantasyCore: 'star', coreColor: [0.62, 0.72, 1.00], coreStrength: 1.0,
+    title: '星空封入石', short: '星空封入石',
+    accent: '#9db4ff', accentBg: 'rgba(70,90,200,.32)',
+    dotGradient: 'radial-gradient(circle at 42% 38%, #ffffff 0%, #8fa8ff 18%, #2c2a72 52%, #070818 100%)',
+    ior: 1.95, dispersion: 0.030,
+    absAlong: [0.66, 0.50, 0.46, 0.88, 1.42, 1.74, 1.62, 1.24],
+    absAcross: [0.70, 0.54, 0.50, 0.92, 1.46, 1.78, 1.66, 1.28],
+    fluor: [0, 0, 0], gain: 1.08, edge: 0.16, desat: 0.0,
+    halo: [0.08, 0.10, 0.22], scatter: [0.18, 0.72, 0.82, 1.00],
+    fireLabel: '星の明るさ', inclLabel: '曇り',
+    specMain: 'ファンタジー ／ 星空封入 ／ 屈折率 1.95',
+    specNote: '深い紺の結晶の中に星屑と星雲が広がり、たまに流れ星が横切る' },
   // カスタム枠：既存23種とは別の組み合わせ専用の枠。ここにある値は
   // 既定の組み合わせ（ダイヤモンド＋ラウンド＋遊色）の表示用で、実際の
   // 描画パラメータはインスタンスごとの設定から組み立て直す
