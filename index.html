@@ -1,0 +1,550 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="dark" />
+<link rel="icon" href="data:," />
+<title>宝石ビューア試作</title>
+<style>
+  :root {
+    --accent: #bfe3d8;
+    --accent-bg: rgba(90, 170, 160, .30);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: #07090f;
+    color: #ece7db;
+    font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic UI", "Noto Sans JP", sans-serif;
+    overflow: hidden;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #stage { position: fixed; inset: 0; }
+  canvas {
+    display: block; width: 100%; height: 100%;
+    touch-action: none; cursor: grab;
+  }
+  canvas:active { cursor: grabbing; }
+
+  .caption {
+    position: fixed; top: max(18px, env(safe-area-inset-top, 0px)); left: 22px;
+    pointer-events: none; z-index: 2;
+  }
+  .caption h1 {
+    margin: 0; font-weight: 500; letter-spacing: .14em;
+    font-family: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", serif;
+    font-size: clamp(19px, 3.4vw, 27px); color: #f3eee1;
+  }
+  .caption .sub {
+    margin-top: 6px; font-size: 12px; letter-spacing: .18em; color: var(--accent);
+  }
+  .caption .spec {
+    margin-top: 10px; font-size: 11.5px; line-height: 1.7; color: #96907f;
+    letter-spacing: .06em;
+  }
+  .caption .spec-main { display: block; color: #c7c0ad; }
+  .caption .spec-note { display: block; }
+
+  .version {
+    position: fixed; right: 22px; top: max(18px, env(safe-area-inset-top, 0px));
+    font-size: 11px; letter-spacing: .12em; color: #8f897a; text-align: right;
+    pointer-events: none; z-index: 2; white-space: nowrap;
+  }
+  .hint {
+    position: fixed; right: 22px; top: calc(max(18px, env(safe-area-inset-top, 0px)) + 26px);
+    font-size: 11.5px; letter-spacing: .1em; color: #7e7a6e; text-align: right;
+    pointer-events: none; z-index: 2; line-height: 1.9;
+  }
+  button, .stone-option { touch-action: manipulation; }
+
+  .panel {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 3;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+    gap: 10px 20px;
+    padding: 14px 20px calc(14px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+    background: linear-gradient(to top, rgba(5,7,12,.92), rgba(5,7,12,.72) 70%, rgba(5,7,12,0));
+  }
+  .group { display: flex; align-items: center; gap: 8px; }
+  .group .label { font-size: 11.5px; letter-spacing: .16em; color: #a79f8c; white-space: nowrap; }
+  .seg {
+    display: flex; border: 1px solid rgba(201,168,106,.38);
+    border-color: color-mix(in srgb, var(--accent) 42%, transparent);
+    border-radius: 999px; overflow: hidden;
+  }
+  .seg button {
+    appearance: none; border: 0; background: transparent; color: #cfc8b6;
+    font: inherit; font-size: 12.5px; letter-spacing: .08em;
+    padding: 9px 13px; min-height: 38px; cursor: pointer; white-space: nowrap;
+  }
+  .seg button[aria-pressed="true"] { background: var(--accent-bg); color: #fff8ec; }
+  .seg button:disabled { opacity: .36; cursor: default; }
+  .seg button:focus-visible, .btn:focus-visible, .stone-option:focus-visible,
+  input[type="range"]:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 2px;
+  }
+  .btn {
+    appearance: none; border: 1px solid rgba(201,168,106,.38);
+    border-color: color-mix(in srgb, var(--accent) 42%, transparent);
+    border-radius: 999px;
+    background: transparent; color: #cfc8b6; font: inherit; font-size: 12.5px;
+    letter-spacing: .08em; padding: 9px 15px; min-height: 38px; cursor: pointer;
+    white-space: nowrap;
+  }
+  .btn:active { background: var(--accent-bg); }
+  .btn[aria-pressed="true"] { background: var(--accent-bg); color: #fff8ec; }
+  .group.actions { flex-wrap: wrap; justify-content: center; }
+  .stone-toggle { display: inline-flex; align-items: center; gap: 7px; }
+  .stone-dot {
+    width: 10px; height: 10px; border-radius: 50%; flex: 0 0 auto;
+    background: linear-gradient(135deg, #f4f1e6 0%, #a8d8c8 30%, #7fb2e0 55%, #e88a6a 80%, #f2d492 100%);
+    box-shadow: inset -2px -2px 3px rgba(0,0,0,.35), inset 2px 2px 3px rgba(255,255,255,.35);
+  }
+  .stone-toggle .chevron { color: var(--accent); font-size: 10px; }
+  .stone-menu {
+    position: absolute; left: 50%; bottom: calc(100% - 4px);
+    transform: translateX(-50%);
+    width: min(720px, calc(100vw - 28px));
+    max-height: min(64dvh, 540px); overflow-y: auto; overscroll-behavior: contain;
+    display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 7px;
+    padding: 10px; border-radius: 18px;
+    border: 1px solid rgba(201,168,106,.30);
+    border-color: color-mix(in srgb, var(--accent) 34%, transparent);
+    background: rgba(7, 10, 17, .93);
+    box-shadow: 0 18px 50px rgba(0,0,0,.48);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+  }
+  .stone-menu[hidden] { display: none; }
+  .stone-group-label {
+    grid-column: 1 / -1; padding: 4px 2px 0;
+    font-size: 11px; letter-spacing: .18em; color: #a79f8c; text-align: left;
+  }
+  .stone-group-label:first-child { padding-top: 0; }
+  .stone-option {
+    appearance: none; border: 1px solid rgba(255,255,255,.10); border-radius: 13px;
+    background: rgba(255,255,255,.035); color: #ddd6c6;
+    font: inherit; font-size: 12px; line-height: 1.3; letter-spacing: .03em;
+    padding: 9px 6px 8px; min-height: 52px; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 6px; text-align: center;
+  }
+  .stone-option[aria-pressed="true"] {
+    border-color: var(--accent); background: var(--accent-bg); color: #fff8ec;
+  }
+  .slider { display: flex; align-items: center; gap: 10px; }
+  .slider output { font-size: 12px; color: #e6dfc9; min-width: 2.6em; font-variant-numeric: tabular-nums; }
+  input[type="range"] {
+    -webkit-appearance: none; appearance: none; width: 104px; height: 38px;
+    background: transparent; cursor: pointer; margin: 0;
+  }
+  input[type="range"]::-webkit-slider-runnable-track {
+    height: 2px; background: rgba(201,168,106,.45);
+    background: color-mix(in srgb, var(--accent) 48%, transparent);
+    border-radius: 1px;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none; width: 17px; height: 17px; border-radius: 50%;
+    background: #e9dcc0; border: 1px solid var(--accent); margin-top: -7.5px;
+  }
+  input[type="range"]::-moz-range-track {
+    height: 2px; background: rgba(201,168,106,.45);
+    background: color-mix(in srgb, var(--accent) 48%, transparent);
+  }
+  input[type="range"]::-moz-range-thumb {
+    width: 16px; height: 16px; border-radius: 50%; background: #e9dcc0; border: 1px solid var(--accent);
+  }
+
+  #fallback {
+    position: fixed; inset: 0; display: none; place-items: center; z-index: 5;
+    padding: 24px; text-align: center; color: #cfc8b6; font-size: 14px; line-height: 1.9;
+    background: #07090f;
+  }
+
+
+  .lib-dialog {
+    width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 48px);
+    overflow: auto; border-radius: 18px; padding: 20px 22px 18px;
+    border: 1px solid rgba(201,168,106,.38);
+    border-color: color-mix(in srgb, var(--accent) 42%, transparent);
+    background: rgba(7, 10, 17, .97); color: #ddd6c6;
+    box-shadow: 0 24px 70px rgba(0,0,0,.6);
+  }
+  .lib-dialog::backdrop { background: rgba(3,5,9,.66); }
+  .lib-dialog h2 {
+    margin: 0 0 8px; font-weight: 500; letter-spacing: .12em; font-size: 17px;
+    font-family: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", serif; color: #f3eee1;
+  }
+  .lib-dialog p { margin: 0 0 12px; font-size: 12.5px; line-height: 1.85; color: #b7b09c; }
+  .lib-dialog pre {
+    margin: 0 0 14px; padding: 12px 14px; border-radius: 12px;
+    white-space: pre-wrap; overflow-wrap: anywhere;
+    background: rgba(255,255,255,.045); border: 1px solid rgba(255,255,255,.09);
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 11.5px; line-height: 1.7; color: #e6dfc9;
+    -webkit-user-select: text; user-select: text;
+  }
+  .lib-dialog .lib-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .lib-dialog a.btn { text-decoration: none; display: inline-flex; align-items: center; }
+
+  @media (max-width: 640px) {
+    .caption { left: 16px; right: 16px; }
+    .version { right: 16px; font-size: 10.5px; }
+    .caption .spec { margin-top: 5px; font-size: 10.5px; letter-spacing: .03em; }
+    .caption .spec-note { display: none; }
+    .hint { display: none; }
+    .panel {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 7px 10px; align-items: center;
+      padding: 10px 12px calc(10px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+    }
+    .group { justify-content: center; min-width: 0; gap: 6px; }
+    .group.cut { grid-column: 1 / -1; }
+    .group.actions { grid-column: 1 / -1; gap: 6px; }
+    .group.actions .btn { padding: 7px 9px; font-size: 11.5px; }
+    .group .label { font-size: 10.5px; letter-spacing: .04em; }
+    input[type="range"] { width: 70px; height: 34px; }
+    .seg button { padding: 6px 7px; min-height: 34px; font-size: 11.5px; letter-spacing: .02em; }
+    .group.cut .seg button { padding: 6px 5px; font-size: 11px; }
+    .btn { padding: 7px 13px; min-height: 34px; }
+    .stone-toggle { padding: 7px 10px; }
+    .seg, .btn { background: rgba(5, 7, 12, .55); }
+    .stone-menu {
+      width: calc(100vw - 20px); max-height: min(58dvh, 480px);
+      gap: 5px; padding: 8px; border-radius: 16px;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+    .stone-option {
+      font-size: 10.5px; min-height: 48px; padding: 7px 3px 6px; gap: 5px;
+      word-break: keep-all;
+    }
+  }
+</style>
+</head>
+<body data-stone="opal">
+<div id="stage"><canvas id="gl" aria-label="揺れるカボションのオパール。ドラッグで傾けられます"></canvas></div>
+
+<header class="caption">
+  <h1 id="stoneTitle">オパール</h1>
+  <div class="sub" id="stoneSub">カボション ・ 遊色</div>
+  <div class="spec">
+    <span class="spec-main" id="stoneSpecMain">屈折率 約1.45 ／ 遊色 ／ 含水シリカ</span>
+    <span class="spec-note" id="stoneSpecNote">乳白色の地に、角度と光で移る赤・緑・青・橙の遊色</span>
+  </div>
+</header>
+
+<div class="version">12月20日版2 ・ 全23種</div>
+<div class="hint">ドラッグで傾ける<br>ホイール／ピンチで拡大</div>
+
+<div class="panel" role="group" aria-label="表示の調整">
+  <div class="group cut">
+    <span class="label">カット</span>
+    <div class="seg" id="cutSeg">
+      <button type="button" data-cut="round" aria-pressed="false" disabled>ラウンド</button>
+      <button type="button" data-cut="emerald" aria-pressed="false" disabled>エメラルド</button>
+      <button type="button" data-cut="princess" aria-pressed="false" disabled>プリンセス</button>
+      <button type="button" data-cut="cabochon" aria-pressed="true">カボション</button>
+    </div>
+  </div>
+  <div class="group stone-picker">
+    <span class="label">石種</span>
+    <button class="btn stone-toggle" id="stoneToggle" type="button"
+      aria-haspopup="true" aria-expanded="false" aria-controls="stoneMenu"
+      aria-label="石種を選ぶ。現在はオパール">
+      <span class="stone-dot" id="stoneDot" aria-hidden="true"></span>
+      <span id="stoneToggleLabel">オパール</span>
+      <span class="chevron" aria-hidden="true">▴</span>
+    </button>
+  </div>
+  <div class="stone-menu" id="stoneMenu" role="group" aria-label="石種を選ぶ" hidden></div>
+  <div class="group">
+    <span class="label">照明</span>
+    <div class="seg" id="lightingSeg">
+      <button type="button" data-lighting="spot" aria-pressed="true">スポット</button>
+      <button type="button" data-lighting="daylight" aria-pressed="false">昼光</button>
+      <button type="button" data-lighting="sunset" aria-pressed="false">夕景</button>
+    </div>
+  </div>
+  <div class="group slider">
+    <label class="label" id="fireLabel" for="dispersion">遊色</label>
+    <input id="dispersion" type="range" min="0" max="3" step="0.05" value="2.6" />
+    <output id="dispersionOut" for="dispersion">×2.6</output>
+  </div>
+  <div class="group slider">
+    <label class="label" for="speed">揺れ</label>
+    <input id="speed" type="range" min="0" max="2" step="0.05" value="0.55" />
+    <output id="speedOut" for="speed">0.55</output>
+  </div>
+  <div class="group slider">
+    <label class="label" id="inclusionLabel" for="inclusion">パッチ</label>
+    <input id="inclusion" type="range" min="0" max="2" step="0.05" value="1" />
+    <output id="inclusionOut" for="inclusion">×1.0</output>
+  </div>
+  <div class="group">
+    <button class="btn" id="newIndividualBtn" type="button">新しい個体</button>
+  </div>
+  <div class="group actions">
+    <button class="btn" id="pedestalBtn" type="button" aria-pressed="true">台座</button>
+    <button class="btn" id="pauseBtn" type="button" aria-pressed="false">一時停止</button>
+    <button class="btn" id="resetBtn" type="button">視点リセット</button>
+    <button class="btn" id="libraryBtn" type="button">ライブラリ</button>
+  </div>
+</div>
+
+<dialog class="lib-dialog" id="libraryDialog" aria-labelledby="libraryTitle">
+  <h2 id="libraryTitle">描画ライブラリ</h2>
+  <p>宝石の描画処理は単一ファイル <strong>gem-renderer.js</strong> に分離されています。
+     カット平面生成・カボション／球体形状・石種パラメータ表・内包物レシピ・照明環境・
+     WebGL描画エンジン（光線追跡と波長評価、遊色とシャトヤンシー、台座・影・集光、
+     FXAA、解像度自動調整）・操作APIの層構成です。
+     このビューアのUIも、ライブラリのAPI経由で石種・カット・照明などを操作しています。</p>
+  <pre>&lt;canvas id="gem" style="width:100%;height:100%;display:block"&gt;&lt;/canvas&gt;
+&lt;script src="gem-renderer.js"&gt;&lt;/script&gt;
+&lt;script&gt;
+  var viewer = GemRenderer.create(document.getElementById('gem'), {
+    stone: 'diamond', cut: 'round', lighting: 'sunset'
+  });
+  viewer.setStone('emerald');
+  viewer.setStone('opal');     // 遊色（自動でカボション）
+  viewer.setStone('cats-eye'); // 光の帯（自動でカボション）
+  viewer.setStone('moonstone');    // シラー
+  viewer.setStone('labradorite');  // 青・緑・金の閃光
+  viewer.setStone('star-sapphire'); // 6条の星
+  viewer.setStone('tiger-eye');    // 縞と光の帯
+  viewer.setStone('turquoise');    // マトリックス
+  viewer.setStone('lapis-lazuli'); // パイライト粒
+  viewer.setStone('malachite');    // 同心円状の縞
+  viewer.setStone('jade');         // 半透明の緑
+  viewer.setStone('obsidian');     // ガラス光沢
+  viewer.setStone('pearl');        // 球体・虹色干渉（爪台座なし）
+  viewer.setCut('princess');
+  viewer.setCut('cabochon');   // 透明石の研磨ドーム
+  viewer.setLighting('daylight');
+  viewer.setFire(2.6);
+  viewer.setInclusion(1.0);
+  viewer.setSway(0.55);
+  viewer.setPedestal(true);
+  viewer.setPlaying(false);
+  viewer.resetView();
+  viewer.newIndividual();
+&lt;/script&gt;</pre>
+  <p>石種定義には材質タイプ（materialType）があり、透明ファセット
+     （faceted-transparent）のほか、不透明・半透明系として遊色
+     （play-of-color）、シャトヤンシー（chatoyant）、シラー
+     （adularescent）、ラブラドル閃光（labradorescent）、アステリズム
+     （asterism）、模様のある不透明石（opaque-pattern）、半透明
+     （translucent）、ガラス質（vitreous）、真珠層の干渉（nacreous）が
+     実装済みです。不透明・半透明系はカット指定によらず形状が固定され、
+     真珠だけ本来の球体（ビーズ）で爪台座を付けず床の影だけを残し、
+     他はカボション形状で描かれます。地色と奥行き、視線と光源で変わる
+     方向性効果、模様、表面光沢、台座・影、個体シードの共通枠組みを
+     石種ごとに使い分けます。ファイアは
+     遊色・シラー・閃光・星・帯・干渉などの強さ、内包物はパッチ・繊維・
+     模様の量として効きます。石種は透明系11種と不透明・半透明系12種です。</p>
+  <div class="lib-actions">
+    <a class="btn" href="assets/gem-renderer.js" download="gem-renderer.js">gem-renderer.js をダウンロード</a>
+    <button class="btn" id="libraryCloseBtn" type="button">閉じる</button>
+  </div>
+</dialog>
+
+<div id="fallback"><p>この環境ではWebGLが使えないため、宝石を表示できませんでした。<br>別のブラウザでお試しください。</p></div>
+
+<!-- 石種定義を含むライブラリは、古いキャッシュで追加石や新しい形状が
+     出ない事故を避けるため、石種や形状を変えるたびにここの版クエリも上げる -->
+<script src="assets/gem-renderer.js?v=20261220-23stones"></script>
+<script>
+(function () {
+  'use strict';
+
+  /* ビューアのUI。描画処理はライブラリ（GemRenderer）に分離してあり、
+     ここではDOMの表示と、操作APIの呼び出しだけを行う。
+     シェーダーのコンパイルで最初の表示を塞がないよう、初期化は
+     最初の描画の直後に回す */
+  function init() {
+  var canvas = document.getElementById('gl');
+  var viewer = null;
+  try {
+    viewer = GemRenderer.create(canvas, {
+      stone: 'opal', cut: 'round', lighting: 'spot',
+      fire: 2.6, sway: 0.55, inclusion: 1.0, pedestal: true, fitWindow: true
+    });
+  } catch (err) {
+    console.error(err);
+  }
+  if (!viewer) {
+    document.getElementById('fallback').style.display = 'grid';
+    return;
+  }
+
+  function currentStone() { return GemRenderer.stones[viewer.getState().stoneIndex]; }
+  function currentCut() { return GemRenderer.cuts[viewer.getState().cutIndex]; }
+
+  var stoneMenu = document.getElementById('stoneMenu');
+  var stoneToggle = document.getElementById('stoneToggle');
+  function syncCaption() {
+    var stone = currentStone(), cut = currentCut();
+    document.body.dataset.stone = stone.key;
+    document.documentElement.style.setProperty('--accent', stone.accent);
+    document.documentElement.style.setProperty('--accent-bg', stone.accentBg);
+    document.getElementById('stoneTitle').textContent = stone.title;
+    document.getElementById('stoneSub').textContent =
+      (cut.shape === 'cabochon' || cut.shape === 'sphere')
+      ? cut.name + ' ・ ' + (stone.formNote || '研磨ドーム')
+      : cut.name + ' ・ ' + cut.planes.length + '面';
+    document.getElementById('stoneSpecMain').textContent = stone.specMain;
+    document.getElementById('stoneSpecNote').textContent =
+      stone.specNote + ' ・ 個体 No.' + viewer.getState().individualId;
+    document.getElementById('stoneToggleLabel').textContent = stone.short;
+    document.getElementById('stoneDot').style.background = stone.dotGradient || stone.dot;
+    stoneToggle.setAttribute('aria-label', '石種を選ぶ。現在は' + stone.title);
+    stoneMenu.querySelectorAll('.stone-option').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(b.dataset.stone === stone.key));
+    });
+    // 不透明・半透明の石は形状固定（真珠は球体、他はカボション）なので、
+    // 現在の固定形状以外のカットは選べない。真珠では全ボタンが無効になる
+    var opaque = stone.materialType && stone.materialType !== 'faceted-transparent';
+    document.querySelectorAll('#cutSeg button').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(b.dataset.cut === cut.key));
+      b.disabled = opaque && b.dataset.cut !== cut.key;
+    });
+    document.getElementById('fireLabel').textContent = stone.fireLabel
+      || (stone.materialType === 'play-of-color' ? '遊色'
+      : stone.materialType === 'chatoyant' ? '帯の強さ' : 'ファイア');
+    document.getElementById('inclusionLabel').textContent = stone.inclLabel
+      || (stone.materialType === 'play-of-color' ? 'パッチ'
+      : stone.materialType === 'chatoyant' ? '繊維' : '内包物');
+    canvas.setAttribute('aria-label',
+      '揺れる' + cut.name + 'の' + stone.title + '。ドラッグで傾けられます');
+  }
+  // 石種は透明系と不透明・半透明系に分けて並べ、増えても選びやすくする
+  [{ key: 'transparent', label: '透明系' },
+   { key: 'opaque', label: '不透明・半透明系' }].forEach(function (group) {
+    var stonesInGroup = GemRenderer.stones.filter(function (stone) {
+      return (stone.group || 'transparent') === group.key;
+    });
+    var heading = document.createElement('div');
+    heading.className = 'stone-group-label';
+    heading.textContent = group.label + '（' + stonesInGroup.length + '種）';
+    stoneMenu.appendChild(heading);
+    stonesInGroup.forEach(function (stone) {
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'stone-option';
+    btn.dataset.stone = stone.key;
+    btn.setAttribute('aria-pressed', String(stone.key === viewer.getState().stone));
+    btn.setAttribute('aria-label', stone.title + 'を選ぶ');
+    var dot = document.createElement('span');
+    dot.className = 'stone-dot';
+    dot.setAttribute('aria-hidden', 'true');
+    dot.style.background = stone.dotGradient || stone.dot;
+    var label = document.createElement('span');
+    label.textContent = stone.menuLabel || stone.title;
+    btn.appendChild(dot);
+    btn.appendChild(label);
+    stoneMenu.appendChild(btn);
+    });
+  });
+  function setStoneMenuOpen(open) {
+    stoneMenu.hidden = !open;
+    stoneToggle.setAttribute('aria-expanded', String(open));
+  }
+  stoneToggle.addEventListener('click', function () {
+    setStoneMenuOpen(stoneMenu.hidden);
+  });
+  stoneMenu.addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-stone]');
+    if (!btn) return;
+    viewer.setStone(btn.dataset.stone);
+    syncCaption();
+    setStoneMenuOpen(false);
+    stoneToggle.focus();
+  });
+  document.addEventListener('pointerdown', function (e) {
+    if (stoneMenu.hidden) return;
+    if (e.target.closest && (e.target.closest('#stoneMenu') || e.target.closest('#stoneToggle'))) return;
+    setStoneMenuOpen(false);
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && !stoneMenu.hidden) {
+      setStoneMenuOpen(false);
+      stoneToggle.focus();
+    }
+  });
+
+  function syncSeg(seg, attr, value) {
+    seg.querySelectorAll('button').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(b.dataset[attr] === value));
+    });
+  }
+  var cutSeg = document.getElementById('cutSeg');
+  cutSeg.addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-cut]');
+    if (!btn) return;
+    viewer.setCut(btn.dataset.cut);
+    syncCaption();
+  });
+  var lightingSeg = document.getElementById('lightingSeg');
+  lightingSeg.addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-lighting]');
+    if (!btn) return;
+    viewer.setLighting(btn.dataset.lighting);
+    syncSeg(lightingSeg, 'lighting', btn.dataset.lighting);
+  });
+
+  function bindSlider(id, outId, prefix, apply) {
+    var input = document.getElementById(id);
+    var out = document.getElementById(outId);
+    input.addEventListener('input', function () {
+      var v = parseFloat(input.value);
+      apply(v);
+      out.textContent = prefix + v.toFixed(2).replace(/0$/, '');
+    });
+  }
+  bindSlider('dispersion', 'dispersionOut', '×', function (v) { viewer.setFire(v); });
+  bindSlider('speed', 'speedOut', '', function (v) { viewer.setSway(v); });
+  bindSlider('inclusion', 'inclusionOut', '×', function (v) { viewer.setInclusion(v); });
+
+  var pauseBtn = document.getElementById('pauseBtn');
+  function syncPause() {
+    var playing = viewer.getState().playing;
+    pauseBtn.textContent = playing ? '一時停止' : '動かす';
+    pauseBtn.setAttribute('aria-pressed', String(!playing));
+  }
+  pauseBtn.addEventListener('click', function () { viewer.togglePlaying(); syncPause(); });
+  syncPause();
+  document.getElementById('resetBtn').addEventListener('click', function () {
+    viewer.resetView();
+  });
+  document.getElementById('newIndividualBtn').addEventListener('click', function () {
+    viewer.newIndividual();
+    syncCaption();
+  });
+  var pedestalBtn = document.getElementById('pedestalBtn');
+  pedestalBtn.addEventListener('click', function () {
+    var on = viewer.setPedestal(!viewer.getState().pedestal);
+    pedestalBtn.setAttribute('aria-pressed', String(on));
+  });
+
+  /* ライブラリのダウンロードと使用例 */
+  var libraryDialog = document.getElementById('libraryDialog');
+  document.getElementById('libraryBtn').addEventListener('click', function () {
+    if (typeof libraryDialog.showModal === 'function') libraryDialog.showModal();
+    else libraryDialog.setAttribute('open', '');
+  });
+  document.getElementById('libraryCloseBtn').addEventListener('click', function () {
+    libraryDialog.close();
+  });
+  libraryDialog.addEventListener('click', function (e) {
+    if (e.target === libraryDialog) libraryDialog.close();
+  });
+
+  syncCaption();
+  }
+  requestAnimationFrame(init);
+})();
+</script>
+</body>
+</html>
