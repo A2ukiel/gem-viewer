@@ -35,7 +35,7 @@ const UNIFORM_NAMES = [
   'uMaterial', 'uShape',
   'uCustom', 'uCustomBaseMaterial', 'uCustomEffectsA', 'uCustomEffectsB',
   'uCustomPattern', 'uCustomTint', 'uCustomTintAmt', 'uCustomHue', 'uEnvTex',
-  'uHyperReal', 'uKickerDir', 'uInclType', 'uBgMode'
+  'uHyperReal', 'uKickerDir', 'uInclType', 'uBgMode', 'uMaxBounces', 'uHighDisp'
 ];
 
 const HOME = { yaw: 0.35, pitch: 1.22, roll: 0, dist: 3.7 };
@@ -141,6 +141,9 @@ export function createEngine(canvas, opts, shaders) {
     background: findIndex(BACKGROUNDS, options.background, 0, '背景'),
     stone: findIndex(STONES, options.stone, 10, '石種'),
     cut: findIndex(CUTS, options.cut, 0, 'カット'),
+    compareActive: false,
+    compareStone: findIndex(STONES, options.compareStone, 1, '石種'),
+    compareCut: findIndex(CUTS, options.compareCut, 0, 'カット'),
     custom: initialCustom,
     customStone: buildCustomStone(initialCustom),
     tonemap: options.tonemap === 'neutral' ? 'neutral' : 'agx',
@@ -162,8 +165,7 @@ export function createEngine(canvas, opts, shaders) {
     return stone.key === 'custom' ? state.customStone : stone;
   }
 
-  function effectiveCut() {
-    const stone = STONES[state.stone];
+  function effectiveCutFor(stone, cutIndex) {
     if (stone.key === 'custom') {
       for (let ci = 0; ci < CUTS.length; ci++) {
         if (CUTS[ci].key === state.custom.shape) return CUTS[ci];
@@ -175,7 +177,32 @@ export function createEngine(canvas, opts, shaders) {
         if (CUTS[i].key === material.geometry) return CUTS[i];
       }
     }
-    return CUTS[state.cut];
+    return CUTS[cutIndex];
+  }
+
+  function effectiveCut() {
+    return effectiveCutFor(effectiveStone(), state.cut);
+  }
+
+  function compareStoneObj() {
+    const st = STONES[state.compareStone] || STONES[0];
+    return st.key === 'custom' ? state.customStone : st;
+  }
+
+  function compareCutObj() {
+    return effectiveCutFor(compareStoneObj(), state.compareCut);
+  }
+
+  function computeMaxBounces(stone, cut) {
+    if (softwareGL) return 6;
+    if (cut.key === 'emerald') return stone.ior >= 1.65 ? 10 : 8;
+    if (stone.ior >= 2.0) return 8;
+    if (stone.ior >= 1.65) return 7;
+    return 6;
+  }
+
+  function isHighDispersion(stone) {
+    return !softwareGL && stone.dispersion >= 0.025;
   }
 
   function ensureProgramReady(gp) {
@@ -562,7 +589,7 @@ export function createEngine(canvas, opts, shaders) {
     };
   }
 
-  function uploadEnv() {
+  function uploadEnv(stoneOpt) {
     if (!prog) return;
     gl.useProgram(prog);
     const ep = effectiveEnvParams();
@@ -583,7 +610,7 @@ export function createEngine(canvas, opts, shaders) {
     gl.uniform3fv(U.uBgTop, ep.bgTop);
     gl.uniform3fv(U.uBgBottom, ep.bgBottom);
     gl.uniform1f(U.uBgMode, ep.bgMode);
-    const stone = effectiveStone();
+    const stone = stoneOpt || effectiveStone();
     const halo = stone.halo;
     gl.uniform3fv(U.uHalo, [
       halo[0] * ep.haloTint[0] * 1.18 * ep.haloScale,
@@ -601,11 +628,14 @@ export function createEngine(canvas, opts, shaders) {
     gl.uniform3fv(U.uStoneTint, tint.map((v) => Math.max(0, v * tintScale)));
   }
 
-  function uploadStone() {
+  function uploadStone(stoneOpt, cutOpt) {
     if (!prog) return;
     gl.useProgram(prog);
-    const stone = effectiveStone();
+    const stone = stoneOpt || effectiveStone();
+    const cut = cutOpt || effectiveCutFor(stone, state.cut);
     const isCustom = stone.key === 'custom';
+    gl.uniform1f(U.uMaxBounces, computeMaxBounces(stone, cut));
+    gl.uniform1f(U.uHighDisp, isHighDispersion(stone) ? 1.0 : 0.0);
     gl.uniform1f(U.uMaterial, shaderCodeOf(stone));
     const inclIdx = TRANSPARENT_UNIFIED_INDEX[stone.inclusion || stone.key];
     gl.uniform1f(U.uInclType, inclIdx !== undefined ? inclIdx : 0);
@@ -711,6 +741,13 @@ export function createEngine(canvas, opts, shaders) {
       lightingIndex: state.preset,
       background: BACKGROUNDS[state.background].key,
       backgroundIndex: state.background,
+      compare: {
+        active: state.compareActive,
+        stone: compareStoneObj().key,
+        stoneIndex: state.compareStone,
+        cut: compareCutObj().key,
+        cutIndex: CUTS.indexOf(compareCutObj())
+      },
       tonemap: state.tonemap,
       isWebGL2,
       hdr: hdrOutEnabled,
@@ -917,31 +954,105 @@ export function createEngine(canvas, opts, shaders) {
     const cy = Math.cos(dispYaw), sy = Math.sin(dispYaw);
     const cx = Math.cos(dispPitch), sx = Math.sin(dispPitch);
     const cr = Math.cos(dispRoll), sr = Math.sin(dispRoll);
-    gl.uniformMatrix3fv(U.uRot, false, new Float32Array([
+    const rotMat = new Float32Array([
       cr * cy - sr * sx * sy, sr * cy + cr * sx * sy, -cx * sy,
       -sr * cx,               cr * cx,                 sx,
       cr * sy + sr * sx * cy, sr * sy - cr * sx * cy,  cx * cy
-    ]));
-    gl.uniform1f(U.uAspect, aspect);
-    gl.uniform1f(U.uTanHalf, tanHalf);
-    gl.uniform1f(U.uYOffset, yOffset);
-    gl.uniform1f(U.uDist, state.dist);
-    gl.uniform1f(U.uDispersion, state.dispersion);
-    gl.uniform1f(U.uInclStrength, state.inclusion);
-    gl.uniformMatrix3fv(U.uSeedRot, false, state.individual.rotMat);
-    gl.uniform3fv(U.uSeedOffset, state.individual.offset);
-    gl.uniform1f(U.uSeedDensity, state.individual.density);
-    gl.uniform1f(U.uSeedIncl, state.individual.inclScale);
-    gl.uniform1f(U.uHyperReal, isNeutralMode ? 0.0 : 1.0);
-    gl.uniform3f(U.uKickerDir, kx / kLen, ky / kLen, kz / kLen);
-    envMap.bind(U.uEnvTex);
-    uploadEnv();
+    ]);
+    const kNx = kx / kLen, kNy = ky / kLen, kNz = kz / kLen;
+
+    function drawSinglePass(stone, cut, vx, vy, vw, vh, sAspect, sTanHalf, sYOffset) {
+      const key = programKeyFor(stone);
+      let gp = gemPrograms[key];
+      if (!gp || !gp.ready) return;
+      if (currentProgramKey !== key) activateProgram(gp);
+      gl.viewport(vx, vy, vw, vh);
+      gl.uniformMatrix3fv(U.uRot, false, rotMat);
+      gl.uniform1f(U.uAspect, sAspect);
+      gl.uniform1f(U.uTanHalf, sTanHalf);
+      gl.uniform1f(U.uYOffset, sYOffset);
+      gl.uniform1f(U.uDist, state.dist);
+      gl.uniform1f(U.uDispersion, state.dispersion);
+      gl.uniform1f(U.uInclStrength, state.inclusion);
+      gl.uniformMatrix3fv(U.uSeedRot, false, state.individual.rotMat);
+      gl.uniform3fv(U.uSeedOffset, state.individual.offset);
+      gl.uniform1f(U.uSeedDensity, state.individual.density);
+      gl.uniform1f(U.uSeedIncl, state.individual.inclScale);
+      gl.uniform1f(U.uHyperReal, isNeutralMode ? 0.0 : 1.0);
+      gl.uniform3f(U.uKickerDir, kNx, kNy, kNz);
+      envMap.bind(U.uEnvTex);
+      uploadEnv(stone);
+      uploadCut(cut);
+      uploadStone(stone, cut);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+
+    const doCompare = state.compareActive
+      && gemPrograms[programKeyFor(compareStoneObj())]
+      && gemPrograms[programKeyFor(compareStoneObj())].ready;
+
+    function renderScene() {
+      const W = canvas.width, H = canvas.height;
+      if (!doCompare) {
+        gl.viewport(0, 0, W, H);
+        gl.uniformMatrix3fv(U.uRot, false, rotMat);
+        gl.uniform1f(U.uAspect, aspect);
+        gl.uniform1f(U.uTanHalf, tanHalf);
+        gl.uniform1f(U.uYOffset, yOffset);
+        gl.uniform1f(U.uDist, state.dist);
+        gl.uniform1f(U.uDispersion, state.dispersion);
+        gl.uniform1f(U.uInclStrength, state.inclusion);
+        gl.uniformMatrix3fv(U.uSeedRot, false, state.individual.rotMat);
+        gl.uniform3fv(U.uSeedOffset, state.individual.offset);
+        gl.uniform1f(U.uSeedDensity, state.individual.density);
+        gl.uniform1f(U.uSeedIncl, state.individual.inclScale);
+        gl.uniform1f(U.uHyperReal, isNeutralMode ? 0.0 : 1.0);
+        gl.uniform3f(U.uKickerDir, kNx, kNy, kNz);
+        envMap.bind(U.uEnvTex);
+        uploadEnv();
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        return;
+      }
+      const stA = effectiveStone(), cutA = effectiveCut();
+      const stB = compareStoneObj(), cutB = compareCutObj();
+      gl.enable(gl.SCISSOR_TEST);
+      if (W >= H) {
+        // 横画面：左右2分割
+        const halfW = Math.floor(W * 0.5);
+        const sAspA = halfW / H;
+        const sAspB = (W - halfW) / H;
+        const sTanA = (1 / HOME.dist) / Math.min(0.64, 0.74 * sAspA);
+        const sTanB = (1 / HOME.dist) / Math.min(0.64, 0.74 * sAspB);
+        gl.scissor(0, 0, halfW, H);
+        drawSinglePass(stA, cutA, 0, 0, halfW, H, sAspA, sTanA, 0.06);
+        gl.scissor(halfW, 0, W - halfW, H);
+        drawSinglePass(stB, cutB, halfW, 0, W - halfW, H, sAspB, sTanB, 0.06);
+      } else {
+        // 縦画面（スマホ）：上下2分割
+        const halfH = Math.floor(H * 0.5);
+        const sAspTop = W / (H - halfH);
+        const sAspBot = W / halfH;
+        const sTanTop = (1 / HOME.dist) / Math.min(0.62, 0.72 * sAspTop);
+        const sTanBot = (1 / HOME.dist) / Math.min(0.62, 0.72 * sAspBot);
+        gl.scissor(0, halfH, W, H - halfH);
+        drawSinglePass(stA, cutA, 0, halfH, W, H - halfH, sAspTop, sTanTop, 0.04);
+        gl.scissor(0, 0, W, halfH);
+        drawSinglePass(stB, cutB, 0, 0, W, halfH, sAspBot, sTanBot, 0.16);
+      }
+      gl.disable(gl.SCISSOR_TEST);
+      // 次のフレーム用にメイン（Slot A）の状態を復帰
+      const keyA = programKeyFor(stA);
+      if (currentProgramKey !== keyA && gemPrograms[keyA] && gemPrograms[keyA].ready) {
+        activateProgram(gemPrograms[keyA]);
+      }
+      uploadCut(cutA);
+      uploadStone(stA, cutA);
+    }
 
     if (bloomOK && hdrOutEnabled) {
       // 1. 宝石本体をフル解像度 RGBA16F リニア HDR バッファへ描画
       gl.bindFramebuffer(gl.FRAMEBUFFER, bloomFbo);
-      gl.viewport(0, 0, canvas.width, canvas.height);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      renderScene();
 
       // 2. 1/2 解像度 分離ガウシアンブルーム（抽出＋水平 → 垂直）
       if (blurOK) {
@@ -987,7 +1098,7 @@ export function createEngine(canvas, opts, shaders) {
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.activeTexture(gl.TEXTURE0);
     } else {
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      renderScene();
     }
   }
 
@@ -1089,6 +1200,49 @@ export function createEngine(canvas, opts, shaders) {
       dirty = true;
       state.background = findIndex(BACKGROUNDS, keyOrIndex, state.background, '背景');
       return BACKGROUNDS[state.background];
+    },
+    setCompare(on) {
+      dirty = true;
+      state.compareActive = !!on;
+      if (state.compareActive) {
+        const stB = compareStoneObj();
+        const keyB = programKeyFor(stB);
+        if (!gemPrograms[keyB] || !gemPrograms[keyB].ready) {
+          useGemProgram(stB, () => {
+            const stA = effectiveStone();
+            const keyA = programKeyFor(stA);
+            if (gemPrograms[keyA] && gemPrograms[keyA].ready) {
+              activateProgram(gemPrograms[keyA]);
+              uploadCut(effectiveCut());
+              uploadStone();
+            }
+          });
+        }
+      }
+      return state.compareActive;
+    },
+    setCompareStone(keyOrIndex) {
+      dirty = true;
+      state.compareStone = findIndex(STONES, keyOrIndex, state.compareStone, '石種');
+      const stB = compareStoneObj();
+      const keyB = programKeyFor(stB);
+      if (state.compareActive && (!gemPrograms[keyB] || !gemPrograms[keyB].ready)) {
+        useGemProgram(stB, () => {
+          const stA = effectiveStone();
+          const keyA = programKeyFor(stA);
+          if (gemPrograms[keyA] && gemPrograms[keyA].ready) {
+            activateProgram(gemPrograms[keyA]);
+            uploadCut(effectiveCut());
+            uploadStone();
+          }
+        });
+      }
+      return stB;
+    },
+    setCompareCut(keyOrIndex) {
+      dirty = true;
+      state.compareCut = findIndex(CUTS, keyOrIndex, state.compareCut, 'カット');
+      return compareCutObj();
     },
     setTonemap(mode) {
       dirty = true;

@@ -55,6 +55,8 @@ uniform float uCustomHue;
 uniform sampler2D uEnvTex;
 uniform float uInclType;
 uniform float uBgMode;
+uniform float uMaxBounces;
+uniform float uHighDisp;
 uniform float uHyperReal;
 uniform vec3 uKickerDir;
 
@@ -366,10 +368,10 @@ vec3 spectralColor(float pathAlong, float pathAcross, int chan){
 // ので、色ムラは波長評価の吸収と自然に両立する。場の評価は緑の経路でのみ
 // 行い、積分結果を赤・青の経路が共有する（分散による経路のずれは小さく、
 // 色ごとのノイズも出ないため、性能と見た目の両方に効く）
-float gTauExt[5];
-float gTauScat[5];
-float gPathAlong[5];
-float gPathAcross[5];
+float gTauExt[10];
+float gTauScat[10];
+float gPathAlong[10];
+float gPathAcross[10];
 
 float hash13(vec3 p){
   p = fract(p * 0.3183099 + vec3(0.10, 0.17, 0.13));
@@ -529,7 +531,8 @@ vec3 traceChannel(vec3 ro, vec3 rd, vec4 entry, float ior, int chan){
   float tauExt = 0.0;     // 内包物による吸収・散乱の光学的深さ
   float tauScat = 0.0;    // うち散乱して柔らかく戻る分
   bool crackDone = false; // 割れ面の反射は1画素に最大1回だけ評価する
-  for(int b = 0; b < 5; b++){
+  for(int b = 0; b < 10; b++){
+    if(float(b) >= uMaxBounces) break;
     vec4 ex = exitHit(pos, d);
     if(ex.x < 0.0) break;
     vec3 n2 = ex.yzw;
@@ -558,7 +561,7 @@ vec3 traceChannel(vec3 ro, vec3 rd, vec4 entry, float ior, int chan){
         pathAcross += ex.x * (1.0 - axis) * uSeedDensity;
       }
       // 赤・青の経路が同じ積分結果を共有できるよう記録する
-      for(int r = 0; r < 5; r++){
+      for(int r = 0; r < 10; r++){
         if(r >= b){
           gTauExt[r] = tauExt; gTauScat[r] = tauScat;
           gPathAlong[r] = pathAlong; gPathAcross[r] = pathAcross;
@@ -612,6 +615,16 @@ vec3 traceChannel(vec3 ro, vec3 rd, vec4 entry, float ior, int chan){
     } else {
       F2 = fresnel(max(dot(d, n2), 0.0), ior, 1.0);
       float e = dot(envRaw(uRot * outDir), vec3(0.3333)); // 出口方向の光の強さ
+      // 高分散石のみ脱出面で隣接波長方向を2本追加評価（幾何コスト増なし）して
+      // RGB 3色の離散縞を滑らかな擬似7波長スペクトルへ補間する
+      if(uHighDisp > 0.5 && weight > 0.04){
+        float dStep = max(uDispersionBase * uDispersion * 0.14, 0.004);
+        vec3 outA = refract(d, -n2, ior - dStep);
+        vec3 outB = refract(d, -n2, ior + dStep);
+        float eA = dot(outA, outA) > 0.5 ? dot(envRaw(uRot * outA), vec3(0.3333)) : e;
+        float eB = dot(outB, outB) > 0.5 ? dot(envRaw(uRot * outB), vec3(0.3333)) : e;
+        e = 0.28 * eA + 0.44 * e + 0.28 * eB;
+      }
       // 内包物による減衰と、散乱して柔らかく戻る光。散乱光は短い経路分の
       // 吸収だけ受けるので石の色を帯びたミルキーな光になり、表面反射には
       // 掛からないため閃光とファイアは潰れない
@@ -1010,20 +1023,22 @@ vec3 shadePolished(vec3 ro, vec3 rd, vec3 rdW, vec4 entry, float chord, mat3 inv
     float hasThr = mix(0.70, 0.30, clamp(inclF / 2.0, 0.0, 1.0));
     // 小さな粒が集まって大きな閃光になる階層構造。主層は細粒の
     // モザイク、副層はさらに細かいピンファイアをまばらに重ねる
+    vec3 qp2 = uSeedRot * (p + rd * 0.28) + uSeedOffset;
     vec4 play1 = opalPlay(qp, 11.5, H1, hasThr, 1.0);
     vec4 play2 = opalPlay(qp, 11.5, H2, hasThr, 0.35);
-    vec4 play3 = opalPlay(qp + vec3(7.3, 2.1, 4.9), 21.0, H1, hasThr + 0.12, 0.55);
+    vec4 play3 = opalPlay(qp2 + vec3(7.3, 2.1, 4.9), 21.0, H1, hasThr + 0.10, 0.65);
     float playAmt = play1.a + play2.a + play3.a;
     vec3 playCol = (play1.rgb * play1.a + play2.rgb * play2.a
                   + play3.rgb * play3.a) / max(playAmt, 0.001);
     // 遊色は地へ加算せず置き換えて合成する。縁とポッチでは遊色を
-    // 弱め、色の出ない部分を残す
-    float playAlpha = clamp(playAmt * (0.58 + 0.72 * fireF)
+    // 弱め、角度変化による鋭いオン／オフ点滅を強める
+    float playFlash = pow(clamp(playAmt, 0.0, 1.3), 1.18);
+    float playAlpha = clamp(playFlash * (0.64 + 0.78 * fireF)
                     * (0.30 + 0.70 * clamp(inclF, 0.0, 1.4) / 1.4)
-                    * (0.22 + 0.78 * ndv * ndv)
-                    * (1.0 - 0.65 * potch), 0.0, 0.88);
+                    * (0.20 + 0.80 * ndv * ndv)
+                    * (1.0 - 0.65 * potch), 0.0, 0.92);
     if(isBase) playAlpha *= 0.12;
-    float playBright = (0.30 + 0.66 * clamp(playAmt, 0.0, 1.2)) * uIntScale;
+    float playBright = (0.34 + 0.76 * clamp(playAmt, 0.0, 1.25)) * uIntScale;
     col = mix(col, playCol * playBright * tintMix, playAlpha);
     col += playCol * playAlpha * 0.10 * uIntScale * tintMix;
     // 縁の透け感：青灰色の乳白色の光が回り込む
@@ -1260,23 +1275,26 @@ vec3 shadePolished(vec3 ro, vec3 rd, vec3 rdW, vec4 entry, float chord, mat3 inv
 #endif
 #if defined(SHADE_12)
   else if(mat >= 11.5){
-    // 真珠：球体のクリーム色の地に、真珠層の干渉による柔らかい虹色
-    // （オリエント）。干渉色は視線角度と場所で移り、光沢は鋭くなく
-    // 面で柔らかく光る。下半球も同じ照明で回り込み、底面の暗転は無い
+    // 真珠：Ozaki et al. 3成分近似（クリアコート鏡面＋多層反射干渉＋
+    // 内部散乱が真珠層を裏から通る透過干渉による中心〜縁の色相シフト）
     float mottle = fbm(q * 1.5 + 6.8);
     vec3 body = mix(vec3(0.58, 0.53, 0.48), vec3(0.68, 0.60, 0.56), mottle);
     body *= 0.96 + 0.08 * fbm(q * 3.4 + 1.9);
+    // 透過干渉フィルタ（中心＝淡い暖色ローズ、縁＝涼やかな青緑シアンへ遷移）
+    vec3 transTint = mix(vec3(1.03, 0.97, 0.95), vec3(0.88, 0.98, 1.04), pow(1.0 - ndv, 1.4));
+    body *= mix(vec3(1.0), transTint, clamp(0.65 * effect, 0.0, 0.95));
     float orientT = ndv * 0.85 + mottle * 0.30 * patMix + Hst.x * 0.10;
-    vec3 irid = mix(vec3(0.66, 0.63, 0.62), pastel(orientT), 0.45);
-    float iridAmt = clamp((0.22 + 0.48 * pow(1.0 - ndv, 1.5)) * effect,
-                          0.0, 0.70);
+    vec3 irid = mix(vec3(0.66, 0.63, 0.62), pastel(orientT), 0.52);
+    float iridAmt = clamp((0.20 + 0.54 * pow(1.0 - ndv, 1.4)) * effect,
+                          0.0, 0.74);
     body = mix(body, irid, iridAmt);
     col = body * bodyLight * 1.18 * tintMix;
-    float sheen = pow(max(dot(reflect(-L1, nW), V), 0.0), 5.0);
-    col += vec3(1.00, 0.94, 0.90) * sheen * 0.10 * uIntScale * tintMix;
-    col += vec3(0.10, 0.06, 0.09) * pow(1.0 - ndv, 2.0) * effect * bodyLight;
-    glossScale = 0.45;
-    reflScale = 0.70;
+    float sheen = pow(max(dot(reflect(-L1, nW), V), 0.0), 8.0);
+    float teri = pow(max(dot(reflect(-L1, nW), V), 0.0), 42.0);
+    col += vec3(1.00, 0.95, 0.92) * (sheen * 0.10 + teri * 0.22) * uIntScale * tintMix;
+    col += vec3(0.11, 0.07, 0.10) * pow(1.0 - ndv, 2.0) * effect * bodyLight;
+    glossScale = 0.68;
+    reflScale = 0.86;
   }
 #endif
   else { col = vec3(0.0); }
@@ -1328,7 +1346,7 @@ void main(){
     float nB = uIor + 0.409 * spread;
     // 各経路が担当波長帯のRGBを返すので、3本分を足し合わせる。
     // 内包物の積分は緑の経路で行うため、緑を先に追跡する
-    for(int gi = 0; gi < 5; gi++){
+    for(int gi = 0; gi < 10; gi++){
       gTauExt[gi] = 0.0; gTauScat[gi] = 0.0;
       gPathAlong[gi] = 0.0; gPathAcross[gi] = 0.0;
     }

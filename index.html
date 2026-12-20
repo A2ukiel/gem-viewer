@@ -414,6 +414,35 @@
   }
 
 
+  /* 比較モード：分割線とラベル */
+  .compare-divider {
+    position: fixed; left: 50%; top: 0; bottom: 0; width: 1px; z-index: 1;
+    background: linear-gradient(to bottom, transparent, rgba(255,255,255,.22) 15%, rgba(255,255,255,.22) 85%, transparent);
+    pointer-events: none;
+  }
+  .compare-divider[hidden] { display: none; }
+  .compare-labels {
+    position: fixed; left: 0; right: 0; top: max(14px, env(safe-area-inset-top, 0px));
+    z-index: 2; display: grid; grid-template-columns: 1fr 1fr; pointer-events: none;
+    text-align: center; font-size: 12px; letter-spacing: .12em; color: #e8e2d4;
+    text-shadow: 0 2px 10px rgba(0,0,0,.55);
+  }
+  .compare-labels[hidden] { display: none; }
+  .compare-label-badge {
+    display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px;
+    border-radius: 999px; background: rgba(7, 10, 17, .48);
+    border: 1px solid rgba(255, 255, 255, .14); backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
+  body[data-mode="compare"] .caption { display: none; }
+  body[data-bg="gallery"] .compare-divider {
+    background: linear-gradient(to bottom, transparent, rgba(25,32,44,.22) 15%, rgba(25,32,44,.22) 85%, transparent);
+  }
+  body[data-bg="gallery"] .compare-label-badge {
+    background: rgba(255, 255, 255, .58); color: #1f2430; border-color: rgba(30,38,50,.18);
+    text-shadow: none;
+  }
+
   /* 明るい背景（ギャラリー）時のテキスト可読性 */
   body[data-bg="gallery"] .caption h1 { color: #1f2430; }
   body[data-bg="gallery"] .caption .sub { color: #404754; }
@@ -472,6 +501,19 @@
     .custom-presets { margin-left: 0; }
     .chip { padding: 6px 9px; min-height: 32px; font-size: 11.5px; }
     .custom-field select { min-height: 36px; font-size: 12.5px; }
+    .compare-divider {
+      left: 0; right: 0; top: 50%; bottom: auto; width: auto; height: 1px;
+      background: linear-gradient(to right, transparent, rgba(255,255,255,.22) 15%, rgba(255,255,255,.22) 85%, transparent);
+    }
+    body[data-bg="gallery"] .compare-divider {
+      background: linear-gradient(to right, transparent, rgba(25,32,44,.22) 15%, rgba(25,32,44,.22) 85%, transparent);
+    }
+    .compare-labels {
+      top: 0; bottom: 0; grid-template-columns: 1fr; grid-template-rows: 1fr 1fr;
+      align-items: start; padding-top: max(12px, env(safe-area-inset-top, 0px));
+    }
+    .compare-labels > div:last-child { padding-top: 8px; }
+    .dock #compareLabelA, .dock #compareLabelB { max-width: 58px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   }
 </style>
 </head>
@@ -487,7 +529,12 @@
   </div>
 </header>
 
-<div class="version">12月20日版6 ・ 透明11種統一＋背景切替</div>
+<div class="compare-divider" id="compareDivider" hidden aria-hidden="true"></div>
+<div class="compare-labels" id="compareLabels" hidden aria-hidden="true">
+  <div><span class="compare-label-badge" id="compareBadgeA">A: オパール</span></div>
+  <div><span class="compare-label-badge" id="compareBadgeB">B: ルビー</span></div>
+</div>
+<div class="version">12月20日版7 ・ 光学強化＋比較モード</div>
 <div class="hint">ドラッグ／矢印・WASDでX・Y回転（Shift+ドラッグ／Q・EでZ回転）<br>ホイール／＋−で拡大・ダブルクリック／Rでリセット<br>Spaceで停止・[ ]で石種・1–4でカット・Lで照明</div>
 
 <div class="panel" role="group" aria-label="表示の調整">
@@ -638,6 +685,7 @@
   <nav class="dock" aria-label="メイン操作">
     <div class="seg" id="modeSeg" role="group" aria-label="モード切替">
       <button type="button" data-mode="view" aria-pressed="true">鑑賞</button>
+      <button type="button" data-mode="compare" aria-pressed="false">比較</button>
       <button type="button" data-mode="custom" aria-pressed="false">カスタム</button>
     </div>
     <span class="dock-divider" aria-hidden="true"></span>
@@ -649,6 +697,16 @@
         <span class="stone-dot" id="stoneDot" aria-hidden="true"></span>
         <span id="stoneToggleLabel">オパール</span>
         <span class="chevron" aria-hidden="true">▴</span>
+      </button>
+    </div>
+    <div class="group" id="dockCompareGroup" hidden>
+      <button class="btn stone-toggle" id="compareBtnA" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="stoneMenu">
+        <span class="stone-dot" id="compareDotA" aria-hidden="true"></span>
+        <span id="compareLabelA">A</span>
+      </button>
+      <button class="btn stone-toggle" id="compareBtnB" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="stoneMenu">
+        <span class="stone-dot" id="compareDotB" aria-hidden="true"></span>
+        <span id="compareLabelB">B</span>
       </button>
     </div>
     <button class="btn" id="customEditBtn" type="button" hidden>構成</button>
@@ -679,8 +737,8 @@
 
 <!-- ES Modules 構成（src/ + shaders/）。ビルド不要で GitHub Pages 上で直接動作 -->
 <script type="module">
-import { GemRenderer } from './src/index.js?v=20261220-v6';
-import { createGemLoading } from './src/loading.js?v=20261220-v6';
+import { GemRenderer } from './src/index.js?v=20261220-v7';
+import { createGemLoading } from './src/loading.js?v=20261220-v7';
 
 (function () {
   'use strict';
@@ -716,7 +774,7 @@ import { createGemLoading } from './src/loading.js?v=20261220-v6';
       stone: 'opal', cut: 'round', lighting: 'spot',
       fire: 2.6, sway: 0.55, inclusion: 1.0, pedestal: false, fitWindow: true,
       asyncInit: true,
-      shaderVersion: '20261220-v6',
+      shaderVersion: '20261220-v7',
       onStateChange: function (st) { syncPause(st.playing); },
       // 非同期コンパイル完了時にキャプションとローディング表示を更新する
       onProgramChange: function (info) {
@@ -755,6 +813,11 @@ import { createGemLoading } from './src/loading.js?v=20261220-v6';
   var stoneMenu = document.getElementById('stoneMenu');
   var stoneToggle = document.getElementById('stoneToggle');
   var dockStoneGroup = document.getElementById('dockStoneGroup');
+  var dockCompareGroup = document.getElementById('dockCompareGroup');
+  var compareBtnA = document.getElementById('compareBtnA');
+  var compareBtnB = document.getElementById('compareBtnB');
+  var compareDivider = document.getElementById('compareDivider');
+  var compareLabels = document.getElementById('compareLabels');
   var customEditBtn = document.getElementById('customEditBtn');
   var customPanel = document.getElementById('customPanel');
   var customStatus = document.getElementById('customStatus');
@@ -764,7 +827,8 @@ import { createGemLoading } from './src/loading.js?v=20261220-v6';
   var sheetToggle = document.getElementById('sheetToggle');
   var modeSeg = document.getElementById('modeSeg');
 
-  var uiMode = 'view'; // 'view' | 'custom'
+  var uiMode = 'view'; // 'view' | 'compare' | 'custom'
+  var pickingSlot = 'a'; // 'a' | 'b'
   var customGenerated = false;
   var customDraft = viewer.getCustom();
 
@@ -841,14 +905,55 @@ import { createGemLoading } from './src/loading.js?v=20261220-v6';
       if (viewer.precompileCustom) viewer.precompileCustom(customDraft);
     }
   }
+  function syncCompareUI() {
+    var st = viewer.getState();
+    var stA = currentStone(), cutA = currentCut();
+    var stB = GemRenderer.stones[st.compare.stoneIndex] || GemRenderer.stones[0];
+    var cutB = GemRenderer.cuts[st.compare.cutIndex] || GemRenderer.cuts[0];
+    document.getElementById('compareDotA').style.background = stA.dotGradient || stA.dot;
+    document.getElementById('compareDotB').style.background = stB.dotGradient || stB.dot;
+    document.getElementById('compareLabelA').textContent = 'A:' + stA.short;
+    document.getElementById('compareLabelB').textContent = 'B:' + stB.short;
+    document.getElementById('compareBadgeA').textContent = 'A: ' + stA.title + '・' + cutA.name;
+    document.getElementById('compareBadgeB').textContent = 'B: ' + stB.title + '・' + cutB.name;
+  }
   function setMode(nextMode) {
-    uiMode = nextMode === 'custom' ? 'custom' : 'view';
+    uiMode = nextMode === 'custom' ? 'custom' : nextMode === 'compare' ? 'compare' : 'view';
+    document.body.dataset.mode = uiMode;
     syncSeg(modeSeg, 'mode', uiMode);
     var inCustom = uiMode === 'custom';
-    dockStoneGroup.hidden = inCustom;
+    var inCompare = uiMode === 'compare';
+    dockStoneGroup.hidden = inCustom || inCompare;
+    dockCompareGroup.hidden = !inCompare;
+    compareDivider.hidden = !inCompare;
+    compareLabels.hidden = !inCompare;
     customEditBtn.hidden = !inCustom;
+    pickingSlot = 'a';
     setStoneMenuOpen(false);
     setSheetOpen(false);
+    if (inCompare) {
+      setCustomPanelOpen(false);
+      var cmpStone = viewer.getState().compare.stone;
+      var readyB = !viewer.isProgramReady || viewer.isProgramReady(cmpStone);
+      if (readyB) {
+        viewer.setCompare(true);
+        syncCompareUI();
+      } else {
+        var cmpDef = findStoneDef(cmpStone);
+        GemLoading.wrap(function () {
+          viewer.setCompare(true);
+          syncCompareUI();
+        }, {
+          mode: 'switch',
+          title: '比較表示を準備中',
+          detail: (cmpDef ? cmpDef.title : '比較石') + 'のシェーダーを読み込んでいます…',
+          accent: cmpDef ? cmpDef.accent : null,
+          keepOpen: function () { return viewer.getState().compiling; }
+        }).catch(function (err) { console.error(err); });
+      }
+      return;
+    }
+    viewer.setCompare(false);
     if (inCustom) {
       customDraft = viewer.getCustom();
       if (!customGenerated || !viewer.getState().isCustom) {
@@ -927,6 +1032,7 @@ import { createGemLoading } from './src/loading.js?v=20261220-v6';
       : stone.materialType === 'chatoyant' ? '繊維' : '内包物');
     canvas.setAttribute('aria-label',
       '揺れる' + cut.name + 'の' + stone.title + '。ドラッグや矢印キー・WASDで傾けられます');
+    if (uiMode === 'compare') syncCompareUI();
   }
   syncCaptionRef = syncCaption;
   // 石種は透明系と不透明・半透明系に分けて並べ、増えても選びやすくする
@@ -962,17 +1068,36 @@ import { createGemLoading } from './src/loading.js?v=20261220-v6';
   });
   function setStoneMenuOpen(open) {
     stoneMenu.hidden = !open;
-    stoneToggle.setAttribute('aria-expanded', String(open));
+    stoneToggle.setAttribute('aria-expanded', String(open && pickingSlot === 'a'));
+    compareBtnA.setAttribute('aria-expanded', String(open && uiMode === 'compare' && pickingSlot === 'a'));
+    compareBtnB.setAttribute('aria-expanded', String(open && uiMode === 'compare' && pickingSlot === 'b'));
     if (open) {
       controlSheet.hidden = true;
       sheetToggle.setAttribute('aria-expanded', 'false');
       sheetToggle.textContent = '調整 ▴';
       customPanel.hidden = true;
       customEditBtn.setAttribute('aria-pressed', 'false');
+      var activeKey = (uiMode === 'compare' && pickingSlot === 'b')
+        ? viewer.getState().compare.stone
+        : viewer.getState().stone;
+      stoneMenu.querySelectorAll('.stone-option').forEach(function (b) {
+        b.setAttribute('aria-pressed', String(b.dataset.stone === activeKey));
+      });
     }
   }
   stoneToggle.addEventListener('click', function () {
+    pickingSlot = 'a';
     setStoneMenuOpen(stoneMenu.hidden);
+  });
+  compareBtnA.addEventListener('click', function () {
+    var opening = stoneMenu.hidden || pickingSlot !== 'a';
+    pickingSlot = 'a';
+    setStoneMenuOpen(opening);
+  });
+  compareBtnB.addEventListener('click', function () {
+    var opening = stoneMenu.hidden || pickingSlot !== 'b';
+    pickingSlot = 'b';
+    setStoneMenuOpen(opening);
   });
   sheetToggle.addEventListener('click', function () {
     setSheetOpen(controlSheet.hidden);
@@ -1010,10 +1135,14 @@ import { createGemLoading } from './src/loading.js?v=20261220-v6';
       setMode('custom');
       return;
     }
-    if (uiMode !== 'view') {
+    if (uiMode !== 'view' && uiMode !== 'compare') {
       uiMode = 'view';
+      document.body.dataset.mode = 'view';
       syncSeg(modeSeg, 'mode', 'view');
       dockStoneGroup.hidden = false;
+      dockCompareGroup.hidden = true;
+      compareDivider.hidden = true;
+      compareLabels.hidden = true;
       customEditBtn.hidden = true;
       customPanel.hidden = true;
     }
@@ -1038,17 +1167,53 @@ import { createGemLoading } from './src/loading.js?v=20261220-v6';
       keepOpen: function () { return mySeq !== switchSeq || viewer.getState().compiling; }
     }).catch(function (err) { console.error(err); });
   }
+  function switchCompareStoneB(keyOrIndex, after) {
+    var def = findStoneDef(keyOrIndex);
+    var mySeq = ++switchSeq;
+    var ready = !viewer.isProgramReady || viewer.isProgramReady(keyOrIndex);
+    if (ready) {
+      viewer.setCompareStone(keyOrIndex);
+      syncCompareUI();
+      if (after) after();
+      return;
+    }
+    if (after) after();
+    GemLoading.wrap(function () {
+      if (mySeq !== switchSeq) return;
+      viewer.setCompareStone(keyOrIndex);
+      syncCompareUI();
+    }, {
+      mode: 'switch',
+      title: (def ? def.title : '比較石') + 'を準備中',
+      detail: '比較用の光学シェーダーを読み込んでいます…',
+      accent: def ? def.accent : null,
+      keepOpen: function () { return mySeq !== switchSeq || viewer.getState().compiling; }
+    }).catch(function (err) { console.error(err); });
+  }
   stoneMenu.addEventListener('click', function (e) {
     var btn = e.target.closest('button[data-stone]');
     if (!btn) return;
+    if (uiMode === 'compare' && pickingSlot === 'b') {
+      switchCompareStoneB(btn.dataset.stone, function () {
+        setStoneMenuOpen(false);
+        compareBtnB.focus();
+      });
+      return;
+    }
+    var keepCompare = uiMode === 'compare';
     switchStone(btn.dataset.stone, function () {
       setStoneMenuOpen(false);
-      stoneToggle.focus();
+      (keepCompare ? compareBtnA : stoneToggle).focus();
     });
   });
   document.addEventListener('pointerdown', function (e) {
     if (stoneMenu.hidden) return;
-    if (e.target.closest && (e.target.closest('#stoneMenu') || e.target.closest('#stoneToggle'))) return;
+    if (e.target.closest && (
+      e.target.closest('#stoneMenu') ||
+      e.target.closest('#stoneToggle') ||
+      e.target.closest('#compareBtnA') ||
+      e.target.closest('#compareBtnB')
+    )) return;
     setStoneMenuOpen(false);
   });
   document.addEventListener('keydown', function (e) {
