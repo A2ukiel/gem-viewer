@@ -522,24 +522,24 @@
   }
 </style>
 </head>
-<body data-stone="opal">
-<div id="stage"><canvas id="gl" tabindex="0" aria-label="揺れるカボションのオパール。ドラッグや矢印キー・WASDで傾けられます"></canvas></div>
+<body data-stone="diamond">
+<div id="stage"><canvas id="gl" tabindex="0" aria-label="揺れるラウンドブリリアントのダイヤモンド。ドラッグや矢印キー・WASDで傾けられます"></canvas></div>
 
 <header class="caption">
-  <h1 id="stoneTitle">オパール</h1>
-  <div class="sub" id="stoneSub">カボション ・ 遊色</div>
+  <h1 id="stoneTitle">ダイヤモンド</h1>
+  <div class="sub" id="stoneSub">ラウンドブリリアント ・ 57面</div>
   <div class="spec">
-    <span class="spec-main" id="stoneSpecMain">屈折率 約1.45 ／ 遊色 ／ 含水シリカ</span>
-    <span class="spec-note" id="stoneSpecNote">乳白色の地に、角度と光で移る赤・緑・青・橙の遊色</span>
+    <span class="spec-main" id="stoneSpecMain">屈折率 2.417 ／ 分散 0.044 ／ 炭素結晶</span>
+    <span class="spec-note" id="stoneSpecNote">高い屈折率と強いファイア・ごく控えめな雲とピンポイント</span>
   </div>
 </header>
 
 <div class="compare-divider" id="compareDivider" hidden aria-hidden="true"></div>
 <div class="compare-labels" id="compareLabels" hidden aria-hidden="true">
-  <div><span class="compare-label-badge" id="compareBadgeA">A: オパール</span></div>
+  <div><span class="compare-label-badge" id="compareBadgeA">A: ダイヤモンド</span></div>
   <div><span class="compare-label-badge" id="compareBadgeB">B: ルビー</span></div>
 </div>
-<div class="version">12月20日版10 ・ ファンタジー内部コア3種</div>
+<div class="version">12月20日版11 ・ ダイヤ読込修正＋初期石ダイヤ化</div>
 <div class="hint">ドラッグ／矢印・WASDでX・Y回転（Shift+ドラッグ／Q・EでZ回転）<br>ホイール／＋−で拡大・ダブルクリック／Rでリセット<br>Spaceで停止・[ ]で石種・1–4でカット・Lで照明</div>
 
 <div class="panel" role="group" aria-label="表示の調整">
@@ -710,9 +710,9 @@
       <button class="btn stone-toggle" id="stoneToggle" type="button"
         title="石種メニュー (M) ／ 前後 ([ ])"
         aria-haspopup="true" aria-expanded="false" aria-controls="stoneMenu"
-        aria-label="石種を選ぶ。現在はオパール">
+        aria-label="石種を選ぶ。現在はダイヤモンド">
         <span class="stone-dot" id="stoneDot" aria-hidden="true"></span>
-        <span id="stoneToggleLabel">オパール</span>
+        <span id="stoneToggleLabel">ダイヤモンド</span>
         <span class="chevron" aria-hidden="true">▴</span>
       </button>
     </div>
@@ -778,8 +778,8 @@
 
 <!-- ES Modules 構成（src/ + shaders/）。ビルド不要で GitHub Pages 上で直接動作 -->
 <script type="module">
-import { GemRenderer } from './src/index.js?v=20261220-v10';
-import { createGemLoading } from './src/loading.js?v=20261220-v10';
+import { GemRenderer } from './src/index.js?v=20261220-v11';
+import { createGemLoading } from './src/loading.js?v=20261220-v11';
 
 (function () {
   'use strict';
@@ -815,10 +815,10 @@ import { createGemLoading } from './src/loading.js?v=20261220-v10';
   }
   try {
     viewer = await GemRenderer.createAsync(canvas, {
-      stone: 'opal', cut: 'round', lighting: 'spot',
+      stone: 'diamond', cut: 'round', lighting: 'spot',
       fire: 2.6, sway: 0.55, inclusion: 1.0, pedestal: false, fitWindow: true,
       asyncInit: true,
-      shaderVersion: '20261220-v10',
+      shaderVersion: '20261220-v11',
       onShaderProgress: function (p) {
         var scaled = Math.round((p.pct || 0) * 0.30);
         GemLoading.update({
@@ -1026,11 +1026,11 @@ import { createGemLoading } from './src/loading.js?v=20261220-v10';
     } else {
       setCustomPanelOpen(false);
       if (viewer.getState().isCustom) {
-        switchStone(lastViewStoneKey || 'opal');
+        switchStone(lastViewStoneKey || 'diamond');
       }
     }
   }
-  var lastViewStoneKey = viewer.getState().isCustom ? 'opal' : viewer.getState().stone;
+  var lastViewStoneKey = viewer.getState().isCustom ? 'diamond' : viewer.getState().stone;
   function syncCaption() {
     var state = viewer.getState();
     var stone = currentStone(), cut = currentCut();

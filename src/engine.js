@@ -3,10 +3,10 @@
  * 各石種パラメータ・カット・照明・シェーダー・環境マップ・操作は
  * それぞれ独立したモジュールから受け取る。
  */
-import { CUTS, planeDataOf } from './cuts.js?v=20261220-v10';
-import { STONES, MATERIAL_TYPES, MATERIAL_CODE } from './stones.js?v=20261220-v10';
-import { INCLUSION_RECIPES, TRANSPARENT_UNIFIED_INDEX, TRANSPARENT_UNIFIED_RECIPE } from './inclusions.js?v=20261220-v10';
-import { SPECTRAL_RGB, PRESETS, BACKGROUNDS, cloneParams, lerpParams } from './lighting.js?v=20261220-v10';
+import { CUTS, planeDataOf } from './cuts.js?v=20261220-v11';
+import { STONES, MATERIAL_TYPES, MATERIAL_CODE } from './stones.js?v=20261220-v11';
+import { INCLUSION_RECIPES, TRANSPARENT_UNIFIED_INDEX, TRANSPARENT_UNIFIED_RECIPE } from './inclusions.js?v=20261220-v11';
+import { SPECTRAL_RGB, PRESETS, BACKGROUNDS, cloneParams, lerpParams } from './lighting.js?v=20261220-v11';
 import {
   CUSTOM_EFFECTS,
   CUSTOM_PATTERNS,
@@ -16,12 +16,12 @@ import {
   normalizeCustom,
   copyCustomConfig,
   buildCustomStone
-} from './custom.js?v=20261220-v10';
-import { makeIndividual, makeIndividualFromId } from './individual.js?v=20261220-v10';
-import { clamp, numOr, findIndex } from './utils.js?v=20261220-v10';
-import { buildGemFragmentSource } from './shader-loader.js?v=20261220-v10';
-import { createEnvMap } from './env-map.js?v=20261220-v10';
-import { attachControls } from './controls.js?v=20261220-v10';
+} from './custom.js?v=20261220-v11';
+import { makeIndividual, makeIndividualFromId } from './individual.js?v=20261220-v11';
+import { clamp, numOr, findIndex } from './utils.js?v=20261220-v11';
+import { buildGemFragmentSource } from './shader-loader.js?v=20261220-v11';
+import { createEnvMap } from './env-map.js?v=20261220-v11';
+import { attachControls } from './controls.js?v=20261220-v11';
 
 const UNIFORM_NAMES = [
   'uPlanes[0]', 'uRot', 'uAspect', 'uTanHalf', 'uYOffset', 'uDist', 'uDispersion',
@@ -121,7 +121,7 @@ export function createEngine(canvas, opts, shaders) {
   if (
     options.custom === undefined &&
     options.cut !== undefined &&
-    STONES[findIndex(STONES, options.stone, 10, '石種')].key === 'custom'
+    STONES[findIndex(STONES, options.stone, 0, '石種')].key === 'custom'
   ) {
     initialCustom.shape = CUTS[findIndex(CUTS, options.cut, 0, 'カット')].key;
   }
@@ -140,7 +140,7 @@ export function createEngine(canvas, opts, shaders) {
     inclusion: numOr(options.inclusion, 1.0),
     preset: findIndex(PRESETS, options.lighting, 0, '照明'),
     background: findIndex(BACKGROUNDS, options.background, 0, '背景'),
-    stone: findIndex(STONES, options.stone, 10, '石種'),
+    stone: findIndex(STONES, options.stone, 0, '石種'),
     cut: findIndex(CUTS, options.cut, 0, 'カット'),
     compareActive: false,
     compareStone: findIndex(STONES, options.compareStone, 1, '石種'),
@@ -257,10 +257,9 @@ export function createEngine(canvas, opts, shaders) {
   }
 
   function canUnifyTransparent(stone) {
-    return !softwareGL
-      && !stone.fantasyCore
-      && stone.materialType === 'faceted-transparent'
-      && TRANSPARENT_UNIFIED_INDEX[stone.inclusion || stone.key] !== undefined;
+    // 11種統合レシピ（inclField/crackPlanesの11分岐）は実機GPU/ANGLE/SwiftShaderで
+    // コンパイル時間が数倍〜極端に増大するため、石種ごとに個別コンパイルする
+    return false;
   }
 
   function programKeyFor(stone) {
@@ -389,7 +388,8 @@ export function createEngine(canvas, opts, shaders) {
         if (patCode > 0) defines += `#define PATTERN_${patCode}\n`;
         customCfg.effects.forEach((k) => { defines += `#define EFFECT_${k.toUpperCase()}\n`; });
       } else if (stone.materialType === 'faceted-transparent') {
-        // 既存の透明ファセット石は SHADE_1..12 を使わないため除外
+        // 透明ファセット石はカボション／球体・不透明シェーダー（opalPlay・cabChannel等）を除外して軽量化
+        defines += '#define SW_TRACE_ONLY\n#define SW_FACETED_ENTRY\n';
       } else {
         defines += '#define SW_POLISHED_ONLY\n#define SW_OPAQUE_ONLY\n#define SW_POLISHED_ENTRY\n';
         const ownCode = shaderCodeOf(stone);

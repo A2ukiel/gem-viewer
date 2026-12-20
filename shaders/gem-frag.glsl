@@ -378,6 +378,7 @@ float gTauExt[6];
 float gTauScat[6];
 float gPathAlong[6];
 float gPathAcross[6];
+float gWritten[6];
 
 float hash13(vec3 p){
   p = fract(p * 0.3183099 + vec3(0.10, 0.17, 0.13));
@@ -575,13 +576,10 @@ vec3 traceChannel(vec3 ro, vec3 rd, vec4 entry, float ior, int chan){
         pathAlong += ex.x * axis * uSeedDensity;
         pathAcross += ex.x * (1.0 - axis) * uSeedDensity;
       }
-      // 赤・青の経路が同じ積分結果を共有できるよう記録する
-      for(int r = 0; r < 6; r++){
-        if(r >= b){
-          gTauExt[r] = tauExt; gTauScat[r] = tauScat;
-          gPathAlong[r] = pathAlong; gPathAcross[r] = pathAcross;
-        }
-      }
+      // 赤・青の経路が同じ積分結果を共有できるよう記録する（入れ子ループ回避）
+      gTauExt[b] = tauExt; gTauScat[b] = tauScat;
+      gPathAlong[b] = pathAlong; gPathAcross[b] = pathAcross;
+      gWritten[b] = 1.0;
       // 割れ面の鏡面反射：内部区間がフェザーを横切ったら、そこで反射した
       // 光線を出口まで追い、出口方向の環境光を石の色味で拾う。臨界角を
       // 超えると全反射して鏡のように白く閃き、浅い角度ではほぼ消える。
@@ -620,8 +618,11 @@ vec3 traceChannel(vec3 ro, vec3 rd, vec4 entry, float ior, int chan){
         }
       }
     } else {
-      tauExt = gTauExt[b]; tauScat = gTauScat[b];
-      pathAlong = gPathAlong[b]; pathAcross = gPathAcross[b];
+      // 緑の経路が先に抜けた場合は直前の積分結果を引き継ぐ
+      if(gWritten[b] > 0.5){
+        tauExt = gTauExt[b]; tauScat = gTauScat[b];
+        pathAlong = gPathAlong[b]; pathAcross = gPathAcross[b];
+      }
     }
     vec3 outDir = refract(d, -n2, ior);
     float F2;
@@ -1381,6 +1382,7 @@ void main(){
     for(int gi = 0; gi < 6; gi++){
       gTauExt[gi] = 0.0; gTauScat[gi] = 0.0;
       gPathAlong[gi] = 0.0; gPathAcross[gi] = 0.0;
+      gWritten[gi] = 0.0;
     }
     col = traceChannel(ro, rd, entry, nG, 1)
         + traceChannel(ro, rd, entry, nR, 0)
