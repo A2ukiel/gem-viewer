@@ -89,51 +89,91 @@ function buildEmerald() {
   return planes;
 }
 
-/* プリンセスカット：正方形輪郭と尖った四隅、3段シェブロンの多面構成（73面）。
-   4回対称の凸多面体は「テーブル1＋4の倍数」で73面が標準76面構成に最も近く、
-   全73面が厳密に凸で死面ゼロ・対称な明滅パターンになる。 */
+/* プリンセスカット（AGS型65面）：商業用プリンセスに単一の標準図はなく、
+   「76面」は内訳の裏付けがない定型文として流通しているため、図と
+   パラメータまで確認できるAGS評価モデルの標準形を採用する。
+   クラウン21面（テーブル1・C1 4・C2 4・ベゼル4・スター8）＋
+   ガードル4面＋パビリオン40面（P1 4・シェブロン4段×8・P2 4）＝65面。
+   描画ではキューレットの小さな平らな底を足して66平面。
+   テーブル66%、クラウン高12%、ガードル厚3%、全深さ約74.7%。
+   クラウンは平面群で定義する。C1（ガードル側ブレーク）は42°、
+   C2（主面）は34°、ベゼル（対角）は26.5°、スターは主方位から
+   6°ずらして24°。テーブルはスター面に四隅を切られた12角形になる。
+   パビリオンは頂点列で定義する。P1はガードル辺と辺中央の稜線
+   （スパイン）第1頂点を結ぶ面（約59°）、シェブロンは四隅と
+   スパイン頂点の連続を結ぶ三角形4段×8面。スパイン頂点の位置は
+   AGSのUpper Pavilion Ratio（テーブル%より5〜10%小さい）と
+   Lower Pavilion Ratio（約10%）に合わせ、V字の頂点が石幅の
+   約61%の範囲に等間隔で並ぶよう中央寄りに置いてある、P2は
+   四隅・両隣の辺の最終スパイン頂点・キューレットを結ぶ主面
+   （約40.3°）。スパイン頂点は中心からの距離sとガードル下面からの
+   深さtで、P2が平面になるよう最終頂点の位置を合わせてある。
+   全66平面が実際に面として現れることを数値検証済み。 */
 function buildPrincess() {
-  var yOff = 0.29;
-  function ring(s, y, bulge) {
-    var pts = [];
-    for (var i = 0; i < 8; i++) {
-      var a = i * 45 * D, sx = Math.sin(a), sz = Math.cos(a);
-      var rSq = s / Math.max(Math.abs(sx), Math.abs(sz));
-      var b = i % 2 === 0 ? 1 + bulge : 1;
-      pts.push([sx * rSq * b, y + yOff, sz * rSq * b]);
-    }
-    return pts;
+  var girdleTop = 0.290, girdleBottom = 0.236, tableY = 0.506, culetY = -0.838;
+  function alphaAngles(alpha) {
+    if (alpha === 0) return [0, 90, 180, 270];
+    return [alpha, 90 - alpha, 90 + alpha, 180 - alpha,
+            180 + alpha, 270 - alpha, 270 + alpha, 360 - alpha];
   }
-  function bandAlt(A, B, out) {
-    for (var i = 0; i < 8; i++) {
-      var j = (i + 1) % 8;
-      if (i % 2 === 0) {
-        out.push([A[i], A[j], B[i]]);
-        out.push([A[j], B[j], B[i]]);
-      } else {
-        out.push([A[i], A[j], B[j]]);
-        out.push([A[i], B[j], B[i]]);
+  // [方位の組, A, ファセット角（度。90=垂直面）, 基準面のy]
+  // 平面は u・(x,z) <= A - cot(角度)*t（tは基準面からの高さ）
+  var tiers = [
+    [alphaAngles(0),    0.900, 42,   girdleTop], // C1
+    [alphaAngles(0),    0.914, 34,   girdleTop], // C2
+    [[45, 135, 225, 315], 1.273, 26.5, girdleTop], // ベゼル
+    [alphaAngles(6),    1.082, 24,   girdleTop], // スター
+    [alphaAngles(0),    0.900, 90,   girdleTop]  // ガードル
+  ];
+  var planes = [[0, 1, 0, tableY]]; // テーブル
+  tiers.forEach(function (tier) {
+    var angles = tier[0], A = tier[1], deg = tier[2], y0 = tier[3];
+    var theta = deg * D;
+    var sinT = Math.sin(theta), cosT = Math.cos(theta);
+    angles.forEach(function (az) {
+      var phi = az * D;
+      var nx = sinT * Math.sin(phi);
+      var ny = cosT;
+      var nz = sinT * Math.cos(phi);
+      planes.push([nx, ny, nz, A * sinT + ny * y0]);
+    });
+  });
+  // パビリオン：四隅（NE, SE, SW, NW）とスパイン頂点の三角形・四角形
+  var corners = [
+    [0.9, girdleBottom, 0.9], [0.9, girdleBottom, -0.9],
+    [-0.9, girdleBottom, -0.9], [-0.9, girdleBottom, 0.9]
+  ];
+  var spineS = [0.56, 0.45, 0.33, 0.19, 0.05]; // 中心からの距離
+  var spineT = [0.58, 0.70, 0.83, 0.96, 1.050]; // ガードル下面からの深さ
+  var culetPoint = [0, girdleBottom - 1.08, 0];
+  // [両隅の番号, スパイン方向（x, z）] 北・東・南・西
+  var sides = [
+    [[3, 0], [0, 1]], [[0, 1], [1, 0]],
+    [[1, 2], [0, -1]], [[2, 3], [-1, 0]]
+  ];
+  var facets = [];
+  var spinePts = sides.map(function (side) {
+    var dir = side[1];
+    return spineS.map(function (s, i) {
+      return [dir[0] * s, girdleBottom - spineT[i], dir[1] * s];
+    });
+  });
+  sides.forEach(function (side, si) {
+    var cornerIdx = side[0], pts = spinePts[si];
+    facets.push([corners[cornerIdx[0]], corners[cornerIdx[1]], pts[0]]); // P1
+    cornerIdx.forEach(function (c) {
+      for (var i = 0; i + 1 < pts.length; i++) {
+        facets.push([corners[c], pts[i], pts[i + 1]]); // シェブロン4段
       }
-    }
-  }
-  function bandQuad(A, B, out) {
-    for (var i = 0; i < 8; i++) out.push([A[i], A[(i + 1) % 8], B[(i + 1) % 8], B[i]]);
-  }
-  var T = ring(0.56, 0.30, 0.04);
-  var M = ring(0.76, 0.16, 0.032);
-  var G = ring(0.90, 0.00, 0.022);
-  var P1 = ring(0.71, -0.34, 0.020);
-  var P2 = ring(0.46, -0.62, 0.018);
-  var P3 = ring(0.22, -0.82, 0.018);
-  var C = [0, -0.94 + yOff, 0];
-  var facets = [T.slice()];    // 1
-  bandAlt(T, M, facets);       // 16
-  bandQuad(M, G, facets);      // 8
-  bandAlt(G, P1, facets);      // 16
-  bandAlt(P1, P2, facets);     // 16
-  bandQuad(P2, P3, facets);    // 8
-  for (var i = 0; i < 8; i++) facets.push([P3[i], P3[(i + 1) % 8], C]); // 8 -> 73
-  return facetsToPlanes(facets);
+    });
+  });
+  // P2：四隅ごとに、両隣の辺の最終スパイン頂点とキューレットを結ぶ
+  [[0, 1], [1, 2], [2, 3], [3, 0]].forEach(function (pair, c) {
+    facets.push([corners[c], spinePts[pair[0]][4], culetPoint, spinePts[pair[1]][4]]);
+  });
+  facetsToPlanes(facets).forEach(function (pl) { planes.push(pl); });
+  planes.push([0, -1, 0, -culetY]); // キューレット（小さな平らな底）
+  return planes; // 1 + (4+4+4+8) + 4 + (4 + 32 + 4) + 1 = 66平面（65面＋底）
 }
 
 /* アフィン変換（各軸スケーリング）で凸性・面数を保ったまま平面群を変形する */

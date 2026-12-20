@@ -633,7 +633,7 @@
         <div class="seg cut-wrap" id="cutSeg">
           <button type="button" data-cut="round" aria-pressed="false" title="ラウンド (1)" disabled>ラウンド</button>
           <button type="button" data-cut="emerald" aria-pressed="false" title="エメラルド (2)" disabled>エメラルド</button>
-          <button type="button" data-cut="princess" aria-pressed="false" title="プリンセス 73面 (3)" disabled>プリンセス</button>
+          <button type="button" data-cut="princess" aria-pressed="false" title="プリンセス 65面 (3)" disabled>プリンセス</button>
           <button type="button" data-cut="oval" aria-pressed="false" title="オーバル (4)" disabled>オーバル</button>
           <button type="button" data-cut="asscher" aria-pressed="false" title="アッシャー (5)" disabled>アッシャー</button>
           <button type="button" data-cut="cushion" aria-pressed="false" title="クッション (6)" disabled>クッション</button>
@@ -1339,7 +1339,7 @@ import { createGemLoading } from './src/loading.js?v=20261220-v11';
       } else {
         stoneToggle.focus();
       }
-    } else if (/^Digit[1-8]$/.test(code)) {
+    } else if (/^Digit[1-9]$/.test(code)) {
       var cutKeys = ['round', 'emerald', 'princess', 'oval', 'asscher', 'cushion', 'pear', 'cabochon'];
       var cutKey = cutKeys[parseInt(code.charAt(5), 10) - 1];
       var cutBtn = cutSeg.querySelector('button[data-cut="' + cutKey + '"]');
