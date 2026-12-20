@@ -3019,6 +3019,8 @@
      interactive（ドラッグ・ピンチ・ホイール・ダブルクリック。既定true）、
      keyboard（キーボード操作：矢印／WASD・+/-・Space・R。既定はinteractiveに準拠）、
      keyboardTarget（キー入力を受け取る対象。fitWindow時はwindow、通常はcanvas）、
+     asyncInit（初回石を非同期コンパイルしメインスレッドの停止を防ぐ。既定false）、
+     precompileCustom（カスタム枠をバックグラウンドで事前コンパイルする。既定false）、
      fitWindow（全画面表示でウィンドウサイズ基準にする）、onStateChange、onError。
      WebGLが使えない場合は null を返す */
   function create(canvas, opts) {
@@ -3195,15 +3197,21 @@
         });
       }
     }
+    function shaderCodeOf(stone) {
+      return stone.shaderCode !== undefined
+        ? stone.shaderCode : (MATERIAL_CODE[stone.materialType] || 0);
+    }
     function programKeyFor(stone) {
       var isCustomStone = stone.materialType === 'custom';
       var unifiedCustom = isCustomStone && !softwareGL;
       var customCfg = isCustomStone && stone.custom
         ? stone.custom : defaultCustomConfig();
       if (!isCustomStone) {
-        return (stone.materialType === 'faceted-transparent'
-          || INCLUSION_RECIPES[stone.inclusion || stone.key])
-          ? stone.key : 'polished-shared';
+        if (stone.materialType === 'faceted-transparent'
+            || INCLUSION_RECIPES[stone.inclusion || stone.key]) {
+          return stone.key;
+        }
+        return 'polished-' + shaderCodeOf(stone);
       }
       if (unifiedCustom) return 'custom-unified';
       var shapePolished = customCfg.shape === 'cabochon'
@@ -3342,9 +3350,12 @@
           // を使わないため除外し、コンパイルと最適化を軽くする
         } else if (!isCustomStone) {
           // 既存の不透明・半透明石は固定形状（カボション/球体）かつ
-          // 光線追跡・波長評価・内包物場を使わないため除外する
+          // 光線追跡・波長評価・内包物場を使わないため除外し、
+          // さらに自分の材質分岐（SHADE_<コード>）だけを残して
+          // 初回コンパイル負荷を最小化する
           defines += '#define SW_POLISHED_ONLY\n#define SW_OPAQUE_ONLY\n#define SW_POLISHED_ENTRY\n';
-          for (var dc = 1; dc <= 12; dc++) defines += '#define SHADE_' + dc + '\n';
+          var ownCode = shaderCodeOf(stone);
+          if (ownCode > 0) defines += '#define SHADE_' + ownCode + '\n';
         } else {
           for (var dc = 1; dc <= 12; dc++) defines += '#define SHADE_' + dc + '\n';
           if (unifiedCustom) {
@@ -3397,9 +3408,17 @@
         if (apply) apply();
         return true;
       }
-      // 初回表示は同期コンパイルして、最初のフレームから石を描く
-      // （非同期だとコンパイル完了まで真っ黒な画面になるため）
+      // 初回表示は既定では同期コンパイルして最初のフレームから石を描く。
+      // options.asyncInit が true かつ非同期コンパイル対応環境では、
+      // ローディング画面を固めないよう初回石もバックグラウンドでコンパイルする
       if (!prog && !pendingProgram) {
+        if (options.asyncInit && parallelCompile) {
+          if (!gp) gp = buildProgram(false);
+          pendingProgram = { key: programKey, gp: gp, apply: apply || null };
+          notifyProgramChange(true, programKey);
+          pollPendingProgram();
+          return !pendingProgram;
+        }
         if (!gp) gp = buildProgram(true);
         activateProgram(gp);
         if (apply) apply();
@@ -4342,18 +4361,13 @@
         resize();
       }
     }
-    // ソフトウェア描画の事前コンパイルは小さい画面でのみ行う
-    // （大きい画面では選んだときに非同期コンパイルする。複数ページを
-    // 同時に開いた環境で全ページがコンパイルし合うのを避けるため）
-    if (parallelCompile && STONES[state.stone].key !== 'custom'
+    // 起動直後に全部入りのカスタムシェーダー（custom-unified）を
+    // 自動コンパイルすると、ハードリロード直後に GPU プロセスが
+    // 長時間占有されてブラウザが操作不能になるため、既定では無効。
+    // 必要な組み込み先だけ options.precompileCustom: true で有効化できる
+    if (options.precompileCustom && parallelCompile
+        && STONES[state.stone].key !== 'custom'
         && (!softwareGL || window.innerWidth <= 820)) {
-      // 初期表示が落ち着いたらカスタムのプログラムを事前に
-      // コンパイルしておく（ソフトウェア描画でも非同期なので
-      // 操作は止まらない）。ソフトウェア描画では既定の組み合わせと
-      // プリセット3種を順に、実機GPUでは統一プログラム1本だけ
-      // ソフトウェア描画では既定とプリセットの組み合わせを順に
-      // 事前コンパイルする。静止描画中はCPUが空くため、眺めている
-      // 間に用意が進み、選んだときにはコンパイル待ちが無くなる
       var presetConfigs = softwareGL ? [
         { base: 'diamond', shape: 'round', effects: ['opal'], pattern: 'none' },
         { base: 'sapphire', shape: 'round', effects: ['band'], pattern: 'silk' },

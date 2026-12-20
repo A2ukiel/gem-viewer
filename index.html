@@ -636,7 +636,7 @@
 
 <!-- 石種定義を含むライブラリは、古いキャッシュで追加石や新しい形状が
      出ない事故を避けるため、石種や形状を変えるたびにここの版クエリも上げる -->
-<script src="assets/gem-renderer.js?v=20261220-loader"></script>
+<script src="assets/gem-renderer.js?v=20261220-fastboot"></script>
 <script>
 (function () {
   'use strict';
@@ -753,16 +753,23 @@
     viewer = GemRenderer.create(canvas, {
       stone: 'opal', cut: 'round', lighting: 'spot',
       fire: 2.6, sway: 0.55, inclusion: 1.0, pedestal: true, fitWindow: true,
+      asyncInit: true,
       onStateChange: function (st) { syncPause(st.playing); },
       // 非同期コンパイル完了時にキャプションとローディング表示を更新する
       onProgramChange: function (info) {
         if (syncCaptionRef) syncCaptionRef();
         if (info && info.compiling) {
           var st = info.stone || (viewer && GemRenderer.stones[viewer.getState().stoneIndex]);
+          var isBoot = document.getElementById('gemLoader').dataset.mode === 'boot'
+            && GemLoading.isVisible();
           GemLoading.show({
-            mode: 'switch',
-            title: (st && st.title ? st.title : '宝石') + 'を準備中',
-            detail: '光学シェーダーを組み立てています…',
+            mode: isBoot ? 'boot' : 'switch',
+            title: isBoot
+              ? '宝石ビューアを準備中'
+              : (st && st.title ? st.title : '宝石') + 'を準備中',
+            detail: isBoot
+              ? '光学シェーダーを組み立てています…'
+              : '光学シェーダーを組み立てています…',
             accent: st && st.accent ? st.accent : null
           });
         } else {
@@ -1213,9 +1220,12 @@
   });
 
   syncCaption();
-  GemLoading.hide({ afterPaint: true });
+  if (!viewer.getState().compiling) {
+    GemLoading.hide({ afterPaint: true });
   }
-  requestAnimationFrame(init);
+  }
+  // ローディング画面が確実に1フレーム描画されてからWebGL初期化を開始する
+  requestAnimationFrame(function () { setTimeout(init, 0); });
 })();
 </script>
 </body>
