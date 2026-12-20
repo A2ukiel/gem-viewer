@@ -36,12 +36,12 @@ vec3 fxaa(vec2 uv){
   float lumaM  = fxaaLuma(rgbM);
   float lumaMin = min(lumaM, min(min(lumaNW, lumaNE), min(lumaSW, lumaSE)));
   float lumaMax = max(lumaM, max(max(lumaNW, lumaNE), max(lumaSW, lumaSE)));
-  if(lumaMax - lumaMin < max(0.0312, lumaMax * 0.125)) return rgbM;
+  if(lumaMax - lumaMin < max(0.048, lumaMax * 0.18)) return rgbM;
   vec2 dir = vec2(-((lumaNW + lumaNE) - (lumaSW + lumaSE)),
                     (lumaNW + lumaSW) - (lumaNE + lumaSE));
   float dirReduce = max((lumaNW + lumaNE + lumaSW + lumaSE) * 0.03125, 0.0078125);
   float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
-  dir = clamp(dir * rcpDirMin, vec2(-8.0), vec2(8.0)) * uTexel;
+  dir = clamp(dir * rcpDirMin, vec2(-5.0), vec2(5.0)) * uTexel;
   vec3 rgbA = 0.5 * (texture2D(uTex, uv + dir * (1.0 / 3.0 - 0.5)).rgb
                     + texture2D(uTex, uv + dir * (2.0 / 3.0 - 0.5)).rgb);
   vec3 rgbB = rgbA * 0.5 + 0.25 * (texture2D(uTex, uv - dir * 0.5).rgb
@@ -110,11 +110,31 @@ vec3 linearToSrgb(vec3 c){
   return mix(lo, hi, step(vec3(0.0031308), c));
 }
 
+// 高閾値の極薄スターグレア（クロスフィルター）：1/2解像度のHDRブルームから
+// 斜め±45°方向へ滑らかに伸ばし、閃光の瞬間だけ上品な光筋を添える
+vec3 glareTap(vec2 uv){
+  vec3 c = max(texture2D(uBloomTex, uv).rgb, vec3(0.0));
+  float mx = max(max(c.r, c.g), c.b);
+  float w = smoothstep(0.65, 2.8, mx);
+  return c * w;
+}
+vec3 starGlare(vec2 uv){
+  vec2 d1 = vec2(1.0, 1.0) * uTexel * 11.0;
+  vec2 d2 = vec2(1.0, -1.0) * uTexel * 11.0;
+  vec3 g = (glareTap(uv + d1) + glareTap(uv - d1)
+          + glareTap(uv + d2) + glareTap(uv - d2)) * 0.55;
+  g += (glareTap(uv + d1 * 2.15) + glareTap(uv - d1 * 2.15)
+      + glareTap(uv + d2 * 2.15) + glareTap(uv - d2 * 2.15)) * 0.28;
+  g += (glareTap(uv + d1 * 3.45) + glareTap(uv - d1 * 3.45)
+      + glareTap(uv + d2 * 3.45) + glareTap(uv - d2 * 3.45)) * 0.14;
+  return g * 0.16;
+}
+
 void main(){
   vec3 hdr = fxaa(vUv);
   if(uBloomStrength > 0.001){
     vec3 bloom = max(texture2D(uBloomTex, vUv).rgb, vec3(0.0));
-    hdr += bloom * uBloomStrength;
+    hdr += (bloom + starGlare(vUv)) * uBloomStrength;
   }
   hdr = gamutCompress(hdr * uExposure);
   vec3 mapped = uTonemap > 0.5 ? pbrNeutral(hdr) : agxPunchy(hdr);

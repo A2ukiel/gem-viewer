@@ -17,6 +17,9 @@ export function attachControls(canvas, state, hooks) {
   let pinchDist = 0;
   const keysDown = new Map();
   let shiftHeld = false;
+  let hoverTargetX = 0;
+  let hoverTargetY = 0;
+  const hoverEnabled = options.hoverTilt !== false;
   const interactiveEnabled = options.interactive !== false;
   const keyboardEnabled = options.keyboard !== undefined
     ? !!options.keyboard : interactiveEnabled;
@@ -30,6 +33,8 @@ export function attachControls(canvas, state, hooks) {
     pinchDist = 0;
     keysDown.clear();
     shiftHeld = false;
+    hoverTargetX = 0;
+    hoverTargetY = 0;
   }
 
   function onPointerDown(e) {
@@ -58,7 +63,21 @@ export function attachControls(canvas, state, hooks) {
   }
 
   function onPointerMove(e) {
-    if (!pointers.has(e.pointerId)) return;
+    if (!pointers.has(e.pointerId)) {
+      if (hoverEnabled && e.pointerType === 'mouse' && canvas.getBoundingClientRect) {
+        const rect = canvas.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          const nx = clamp(((e.clientX - rect.left) / rect.width) * 2 - 1, -1, 1);
+          const ny = clamp(((e.clientY - rect.top) / rect.height) * 2 - 1, -1, 1);
+          if (Math.abs(nx - hoverTargetX) > 0.002 || Math.abs(ny - hoverTargetY) > 0.002) {
+            hoverTargetX = nx;
+            hoverTargetY = ny;
+            markDirty();
+          }
+        }
+      }
+      return;
+    }
     markDirty();
     const now = performance.now();
     const prev = pointers.get(e.pointerId);
@@ -75,6 +94,14 @@ export function attachControls(canvas, state, hooks) {
       state.pitch = clamp(state.pitch + dy * 0.006, -0.55, 1.42);
       state.velYaw = clamp((dx * 0.008) / moveDt, -12, 12);
       state.velPitch = clamp((dy * 0.006) / moveDt, -10, 10);
+    }
+  }
+
+  function onPointerLeave(e) {
+    if (e.pointerType === 'mouse' && (hoverTargetX !== 0 || hoverTargetY !== 0)) {
+      hoverTargetX = 0;
+      hoverTargetY = 0;
+      markDirty();
     }
   }
 
@@ -184,9 +211,16 @@ export function attachControls(canvas, state, hooks) {
     };
   }
 
+  function readHoverTarget() {
+    if (!hoverEnabled || state.dragging) return { yaw: 0, pitch: 0 };
+    // ±1.8°（水平）/ ±1.25°（垂直）の微細チルトで単眼画面に艶の揺らぎを生む
+    return { yaw: hoverTargetX * 0.032, pitch: hoverTargetY * 0.022 };
+  }
+
   if (interactiveEnabled) {
     canvas.addEventListener('pointerdown', onPointerDown);
     canvas.addEventListener('pointermove', onPointerMove);
+    canvas.addEventListener('pointerleave', onPointerLeave);
     canvas.addEventListener('pointerup', endPointer);
     canvas.addEventListener('pointercancel', endPointer);
     canvas.addEventListener('lostpointercapture', endPointer);
@@ -208,6 +242,7 @@ export function attachControls(canvas, state, hooks) {
     if (interactiveEnabled) {
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointermove', onPointerMove);
+      canvas.removeEventListener('pointerleave', onPointerLeave);
       canvas.removeEventListener('pointerup', endPointer);
       canvas.removeEventListener('pointercancel', endPointer);
       canvas.removeEventListener('lostpointercapture', endPointer);
@@ -221,5 +256,5 @@ export function attachControls(canvas, state, hooks) {
     }
   }
 
-  return { clearInputs, readKeyState, dispose };
+  return { clearInputs, readKeyState, readHoverTarget, dispose };
 }

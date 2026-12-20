@@ -297,7 +297,8 @@ vec4 entryHit(vec3 ro, vec3 rd){
     } else if(t < tExit){ tExit = t; }
   }
   if(tEnter > tExit || tExit < 0.0) return vec4(-1.0);
-  gEdge = 1.0 - smoothstep(0.0, 0.011, tEnter - tSecond);
+  // 面の中央は完全フラットに保ち、ごく細い稜線のみマイクロベベルを掛ける
+  gEdge = 1.0 - smoothstep(0.0, 0.005, tEnter - tSecond);
   gSecondN = nSecond;
   return vec4(tEnter, nEnter);
 }
@@ -488,7 +489,7 @@ float ggxD(float ndh, float alpha){
   return a2 / (3.14159265 * denom * denom + 1e-6);
 }
 vec3 microBevelSpec(vec3 nW, vec3 vW, float edge, float F){
-  float alpha = mix(0.008, 0.058, edge);
+  float alpha = mix(0.006, 0.042, edge);
   vec3 l0 = rotX(rotY(vec3(0.1200, 0.9398, 0.3199), -uEnvSway.x), -(uEnvRotX + uEnvSway.y));
   vec3 l1 = rotX(rotY(vec3(-0.5498, 0.7796, 0.2999), -uEnvSway.x), -(uEnvRotX + uEnvSway.y));
   vec3 l2 = rotX(rotY(vec3(0.6259, 0.7269, -0.2827), -uEnvSway.x), -(uEnvRotX + uEnvSway.y));
@@ -501,7 +502,7 @@ vec3 microBevelSpec(vec3 nW, vec3 vW, float edge, float F){
   vec3 h2 = normalize(l2 + vW);
   acc += vec3(1.00, 0.99, 0.96) * ggxD(max(dot(nW, h2), 0.0), alpha) * max(dot(nW, l2), 0.0) * 0.013;
   // 平坦面では控えめにし、稜線（マイクロベベル）に沿って繊細な光の筋が走るようにする
-  float edgeMask = 0.22 + edge * 1.15;
+  float edgeMask = 0.15 + edge * 1.25;
   return min(acc, vec3(20.0)) * (F * uSparkle * uIntScale * edgeMask * (0.35 + 0.65 * ndv));
 }
 

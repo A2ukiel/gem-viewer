@@ -45,13 +45,16 @@ function swayYaw(p) {
   return 0.52 * (Math.sin(p * 0.45)
     + 0.42 * (Math.sin(p * 0.83 + 0.7) - Math.sin(0.7))
     + 0.22 * (Math.sin(p * 1.37 + 1.9) - Math.sin(1.9))) / 1.64
-    + 0.30 * Math.pow(0.5 + 0.5 * Math.sin(p * 0.11 + 0.5), 8) * Math.sin(p * 0.45);
+    + 0.30 * Math.pow(0.5 + 0.5 * Math.sin(p * 0.11 + 0.5), 8) * Math.sin(p * 0.45)
+    // 呼吸レベルの微小揺らぎ（約±0.6°）：小さな揺れでも明滅のリズムを保つ
+    + 0.010 * (Math.sin(p * 2.15 + 0.4) - Math.sin(0.4));
 }
 
 function swayPitch(p) {
   return 0.15 * (Math.sin(p * 0.33 + 0.9) - Math.sin(0.9))
     + 0.07 * (Math.sin(p * 0.71 + 2.1) - Math.sin(2.1))
-    - 0.26 * Math.pow(0.5 + 0.5 * Math.sin(p * 0.16 - 1.2), 6);
+    - 0.26 * Math.pow(0.5 + 0.5 * Math.sin(p * 0.16 - 1.2), 6)
+    + 0.006 * (Math.sin(p * 1.85 + 1.1) - Math.sin(1.1));
 }
 
 function shaderCodeOf(stone) {
@@ -749,6 +752,8 @@ export function createEngine(canvas, opts, shaders) {
   let rafId = 0;
   let lastDrawAt = 0;
   let dtAccum = 0;
+  let hoverYaw = 0;
+  let hoverPitch = 0;
 
   function frame(now) {
     if (destroyed) return;
@@ -762,7 +767,10 @@ export function createEngine(canvas, opts, shaders) {
     if (softwareGL && pendingProgram && pendingProgram.gp) return;
 
     const keys = controls.readKeyState();
-    if (keys.active) dirty = true;
+    const hoverTarget = controls.readHoverTarget();
+    const hoverMoving = Math.abs(hoverTarget.yaw - hoverYaw) > 0.0005
+      || Math.abs(hoverTarget.pitch - hoverPitch) > 0.0005;
+    if (keys.active || hoverMoving) dirty = true;
     if (softwareGL && !state.playing && !state.dragging && !envAnim && !dirty) return;
     const drawInterval = softwareGL && precompileProgram ? 450 : 90;
     if (softwareGL && now - lastDrawAt < drawInterval) return;
@@ -836,6 +844,11 @@ export function createEngine(canvas, opts, shaders) {
     }
     if (state.playing) envTime += dt;
 
+    // マウスホバー時の微細チルトを表示回転だけに滑らかに反映（基準角度は汚さない）
+    const hoverEase = 1 - Math.exp(-dt * 7.5);
+    hoverYaw += (hoverTarget.yaw - hoverYaw) * hoverEase;
+    hoverPitch += (hoverTarget.pitch - hoverPitch) * hoverEase;
+
     if (envAnim) {
       const t = Math.min(1, (now - envAnim.start) / 2800);
       const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
@@ -849,8 +862,10 @@ export function createEngine(canvas, opts, shaders) {
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.enableVertexAttribArray(aPos);
     gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
-    const cy = Math.cos(state.yaw), sy = Math.sin(state.yaw);
-    const cx = Math.cos(state.pitch), sx = Math.sin(state.pitch);
+    const dispYaw = state.yaw + hoverYaw;
+    const dispPitch = clamp(state.pitch + hoverPitch, -0.55, 1.42);
+    const cy = Math.cos(dispYaw), sy = Math.sin(dispYaw);
+    const cx = Math.cos(dispPitch), sx = Math.sin(dispPitch);
     gl.uniformMatrix3fv(U.uRot, false, new Float32Array([
       cy, sx * sy, -cx * sy,
       0, cx, sx,
@@ -867,7 +882,7 @@ export function createEngine(canvas, opts, shaders) {
     gl.uniform1f(U.uSeedDensity, state.individual.density);
     gl.uniform1f(U.uSeedIncl, state.individual.inclScale);
     gl.uniform1f(U.uPedestal, state.pedestal ? 1 : 0);
-    gl.uniform2f(U.uPose, state.yaw, state.pitch);
+    gl.uniform2f(U.uPose, dispYaw, dispPitch);
     gl.uniform1f(U.uTime, envTime);
     envMap.bind(U.uEnvTex);
     uploadEnv();

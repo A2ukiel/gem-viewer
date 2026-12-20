@@ -643,8 +643,8 @@
 
 <!-- ES Modules 構成（src/ + shaders/）。ビルド不要で GitHub Pages 上で直接動作 -->
 <script type="module">
-import { GemRenderer } from './src/index.js?v=20261220-phase1';
-import { createGemLoading } from './src/loading.js?v=20261220-phase1';
+import { GemRenderer } from './src/index.js?v=20261220-polish';
+import { createGemLoading } from './src/loading.js?v=20261220-polish';
 
 (function () {
   'use strict';
@@ -677,7 +677,7 @@ import { createGemLoading } from './src/loading.js?v=20261220-phase1';
       stone: 'opal', cut: 'round', lighting: 'spot',
       fire: 2.6, sway: 0.55, inclusion: 1.0, pedestal: true, fitWindow: true,
       asyncInit: true,
-      shaderVersion: '20261220-phase1',
+      shaderVersion: '20261220-polish',
       onStateChange: function (st) { syncPause(st.playing); },
       // 非同期コンパイル完了時にキャプションとローディング表示を更新する
       onProgramChange: function (info) {
