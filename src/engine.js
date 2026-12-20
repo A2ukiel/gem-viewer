@@ -3,10 +3,10 @@
  * 各石種パラメータ・カット・照明・シェーダー・環境マップ・操作は
  * それぞれ独立したモジュールから受け取る。
  */
-import { CUTS, planeDataOf } from './cuts.js?v=20261220-v11';
-import { STONES, MATERIAL_TYPES, MATERIAL_CODE } from './stones.js?v=20261220-v11';
-import { INCLUSION_RECIPES, TRANSPARENT_UNIFIED_INDEX, TRANSPARENT_UNIFIED_RECIPE } from './inclusions.js?v=20261220-v11';
-import { SPECTRAL_RGB, PRESETS, BACKGROUNDS, cloneParams, lerpParams } from './lighting.js?v=20261220-v11';
+import { CUTS, planeDataOf } from './cuts.js?v=20261220-v12';
+import { STONES, MATERIAL_TYPES, MATERIAL_CODE } from './stones.js?v=20261220-v12';
+import { INCLUSION_RECIPES, TRANSPARENT_UNIFIED_INDEX, TRANSPARENT_UNIFIED_RECIPE } from './inclusions.js?v=20261220-v12';
+import { SPECTRAL_RGB, PRESETS, BACKGROUNDS, cloneParams, lerpParams } from './lighting.js?v=20261220-v12';
 import {
   CUSTOM_EFFECTS,
   CUSTOM_PATTERNS,
@@ -16,12 +16,12 @@ import {
   normalizeCustom,
   copyCustomConfig,
   buildCustomStone
-} from './custom.js?v=20261220-v11';
-import { makeIndividual, makeIndividualFromId } from './individual.js?v=20261220-v11';
-import { clamp, numOr, findIndex } from './utils.js?v=20261220-v11';
-import { buildGemFragmentSource } from './shader-loader.js?v=20261220-v11';
-import { createEnvMap } from './env-map.js?v=20261220-v11';
-import { attachControls } from './controls.js?v=20261220-v11';
+} from './custom.js?v=20261220-v12';
+import { makeIndividual, makeIndividualFromId } from './individual.js?v=20261220-v12';
+import { clamp, numOr, findIndex } from './utils.js?v=20261220-v12';
+import { buildGemFragmentSource } from './shader-loader.js?v=20261220-v12';
+import { createEnvMap } from './env-map.js?v=20261220-v12';
+import { attachControls } from './controls.js?v=20261220-v12';
 
 const UNIFORM_NAMES = [
   'uPlanes[0]', 'uRot', 'uAspect', 'uTanHalf', 'uYOffset', 'uDist', 'uDispersion',
@@ -586,12 +586,19 @@ export function createEngine(canvas, opts, shaders) {
     };
   }
 
+  // 毎フレームの配列生成（GC負荷）を避けるための再利用バッファと石色キャッシュ
+  const envSpecA = new Float32Array(4);
+  const envSpecB = new Float32Array(4);
+  const envHalo = new Float32Array(3);
+  const stoneTintCache = { stone: null, spectrum: null, density: -1, out: new Float32Array(3) };
+
   function uploadEnv(stoneOpt) {
     if (!prog) return;
     gl.useProgram(prog);
     const ep = effectiveEnvParams();
-    gl.uniform4fv(U.uSpecA, ep.spectrum.slice(0, 4));
-    gl.uniform4fv(U.uSpecB, ep.spectrum.slice(4, 8));
+    for (let i = 0; i < 4; i++) { envSpecA[i] = ep.spectrum[i]; envSpecB[i] = ep.spectrum[i + 4]; }
+    gl.uniform4fv(U.uSpecA, envSpecA);
+    gl.uniform4fv(U.uSpecB, envSpecB);
     gl.uniform3fv(U.uTint, ep.tint);
     gl.uniform3fv(U.uBase, ep.base);
     gl.uniform1f(U.uSharpScale, ep.sharp);
@@ -610,20 +617,26 @@ export function createEngine(canvas, opts, shaders) {
     gl.uniform1f(U.uBgMode, ep.bgMode);
     const stone = stoneOpt || effectiveStone();
     const halo = stone.halo;
-    gl.uniform3fv(U.uHalo, [
-      halo[0] * ep.haloTint[0] * 1.18 * ep.haloScale,
-      halo[1] * ep.haloTint[1] * 1.18 * ep.haloScale,
-      halo[2] * ep.haloTint[2] * 1.18 * ep.haloScale
-    ]);
-    const tint = [0, 0, 0];
-    for (let i = 0; i < 8; i++) {
-      const absAvg = (stone.absAlong[i] + stone.absAcross[i]) * 0.5;
-      const trans = envParams.spectrum[i] * Math.exp(-absAvg * 1.05 * state.individual.density);
-      for (let ch = 0; ch < 3; ch++) tint[ch] += trans * SPECTRAL_RGB[ch][i];
+    envHalo[0] = halo[0] * ep.haloTint[0] * 1.18 * ep.haloScale;
+    envHalo[1] = halo[1] * ep.haloTint[1] * 1.18 * ep.haloScale;
+    envHalo[2] = halo[2] * ep.haloTint[2] * 1.18 * ep.haloScale;
+    gl.uniform3fv(U.uHalo, envHalo);
+    // 石色は石・分光・個体濃度が変わったときだけ再計算する
+    const density = state.individual.density;
+    const tc = stoneTintCache;
+    if (tc.stone !== stone || tc.spectrum !== envParams.spectrum || tc.density !== density) {
+      const tint = [0, 0, 0];
+      for (let i = 0; i < 8; i++) {
+        const absAvg = (stone.absAlong[i] + stone.absAcross[i]) * 0.5;
+        const trans = envParams.spectrum[i] * Math.exp(-absAvg * 1.05 * density);
+        for (let ch = 0; ch < 3; ch++) tint[ch] += trans * SPECTRAL_RGB[ch][i];
+      }
+      const lum = Math.max(0.2126 * tint[0] + 0.7152 * tint[1] + 0.0722 * tint[2], 1e-4);
+      const tintScale = Math.min(0.78 / lum, 2.4);
+      for (let ch = 0; ch < 3; ch++) tc.out[ch] = Math.max(0, tint[ch] * tintScale);
+      tc.stone = stone; tc.spectrum = envParams.spectrum; tc.density = density;
     }
-    const lum = Math.max(0.2126 * tint[0] + 0.7152 * tint[1] + 0.0722 * tint[2], 1e-4);
-    const tintScale = Math.min(0.78 / lum, 2.4);
-    gl.uniform3fv(U.uStoneTint, tint.map((v) => Math.max(0, v * tintScale)));
+    gl.uniform3fv(U.uStoneTint, tc.out);
   }
 
   function uploadStone(stoneOpt, cutOpt) {
@@ -678,6 +691,7 @@ export function createEngine(canvas, opts, shaders) {
   let softwareScaleCustom = false;
 
   function resize() {
+    dirty = true; // キャンバスのサイズ変更で内容が消えるため再描画する
     const w = options.fitWindow ? window.innerWidth : (canvas.clientWidth || window.innerWidth);
     const h = options.fitWindow ? window.innerHeight : (canvas.clientHeight || window.innerHeight);
     lastResizeW = w;
@@ -825,6 +839,8 @@ export function createEngine(canvas, opts, shaders) {
   let kickerYaw = state.yaw;
   let kickerPitch = state.pitch;
 
+  const rotMatBuf = new Float32Array(9);
+
   function frame(now) {
     if (destroyed) return;
     rafId = requestAnimationFrame(frame);
@@ -844,7 +860,15 @@ export function createEngine(canvas, opts, shaders) {
       && (Math.abs(wrapAngle(state.yaw + hoverYaw - kickerYaw)) > 0.002
           || Math.abs(wrapAngle(state.pitch + hoverPitch - kickerPitch)) > 0.002);
     if (keys.active || hoverMoving || kickerLagging) dirty = true;
-    if (softwareGL && !state.playing && !state.dragging && !envAnim && !dirty) return;
+    // 停止中で何も変化していないときは再描画しない（実機GPUでも省電力・発熱対策）。
+    // 慣性回転・ホバー追従が残っている間だけ描き続ける
+    const inertPending = Math.abs(state.velYaw) > 0.001
+      || Math.abs(state.velPitch) > 0.001
+      || Math.abs(state.velRoll) > 0.001;
+    if (!state.playing && !state.dragging && !envAnim && !dirty && !inertPending) {
+      dtAccum = 0;
+      return;
+    }
     const drawInterval = softwareGL && precompileProgram ? 450 : 90;
     if (softwareGL && now - lastDrawAt < drawInterval) return;
     dirty = false;
@@ -956,11 +980,10 @@ export function createEngine(canvas, opts, shaders) {
     const cy = Math.cos(dispYaw), sy = Math.sin(dispYaw);
     const cx = Math.cos(dispPitch), sx = Math.sin(dispPitch);
     const cr = Math.cos(dispRoll), sr = Math.sin(dispRoll);
-    const rotMat = new Float32Array([
-      cr * cy - sr * sx * sy, sr * cy + cr * sx * sy, -cx * sy,
-      -sr * cx,               cr * cx,                 sx,
-      cr * sy + sr * sx * cy, sr * sy - cr * sx * cy,  cx * cy
-    ]);
+    const rotMat = rotMatBuf;
+    rotMat[0] = cr * cy - sr * sx * sy; rotMat[1] = sr * cy + cr * sx * sy; rotMat[2] = -cx * sy;
+    rotMat[3] = -sr * cx;               rotMat[4] = cr * cx;                rotMat[5] = sx;
+    rotMat[6] = cr * sy + sr * sx * cy; rotMat[7] = sr * sy - cr * sx * cy; rotMat[8] = cx * cy;
     const kNx = kx / kLen, kNy = ky / kLen, kNz = kz / kLen;
 
     function drawSinglePass(stone, cut, vx, vy, vw, vh, sAspect, sTanHalf, sYOffset) {

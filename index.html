@@ -539,7 +539,7 @@
   <div><span class="compare-label-badge" id="compareBadgeA">A: ダイヤモンド</span></div>
   <div><span class="compare-label-badge" id="compareBadgeB">B: ルビー</span></div>
 </div>
-<div class="version">12月20日版11 ・ ダイヤ読込修正＋初期石ダイヤ化</div>
+<div class="version">12月20日版12 ・ 停止中の再描画停止＋軽量化</div>
 <div class="hint">ドラッグ／矢印・WASDでX・Y回転（Shift+ドラッグ／Q・EでZ回転）<br>ホイール／＋−で拡大・ダブルクリック／Rでリセット<br>Spaceで停止・[ ]で石種・1–4でカット・Lで照明</div>
 
 <div class="panel" role="group" aria-label="表示の調整">
@@ -797,8 +797,8 @@
 
 <!-- ES Modules 構成（src/ + shaders/）。ビルド不要で GitHub Pages 上で直接動作 -->
 <script type="module">
-import { GemRenderer } from './src/index.js?v=20261220-v11';
-import { createGemLoading } from './src/loading.js?v=20261220-v11';
+import { GemRenderer } from './src/index.js?v=20261220-v12';
+import { createGemLoading } from './src/loading.js?v=20261220-v12';
 
 (function () {
   'use strict';
@@ -838,7 +838,7 @@ import { createGemLoading } from './src/loading.js?v=20261220-v11';
       fire: 2.6, speed: 0.33, shadowStrength: 1.3, shadowSize: 18,
       lightIntensity: 2.0, glareStrength: 1.5, inclusion: 1.0, pedestal: false, fitWindow: true,
       asyncInit: true,
-      shaderVersion: '20261220-v11',
+      shaderVersion: '20261220-v12',
       onShaderProgress: function (p) {
         var scaled = Math.round((p.pct || 0) * 0.30);
         GemLoading.update({

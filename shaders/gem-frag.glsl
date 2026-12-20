@@ -588,7 +588,8 @@ vec3 traceChannel(vec3 ro, vec3 rd, vec4 entry, float ior, int chan){
       // 光線を出口まで追い、出口方向の環境光を石の色味で拾う。臨界角を
       // 超えると全反射して鏡のように白く閃き、浅い角度ではほぼ消える。
       // 表面反射と同じく波長帯に分かれないので緑の経路でのみ加える
-      if(!crackDone && uInclStrength > 0.001){
+      // 寄与は weight 倍で小さくなるため、暗くなった経路では割れ面の評価を省く
+      if(!crackDone && weight > 0.12 && uInclStrength > 0.001){
         gCrackAmt = 0.0; gCrackScore = 0.0;
         crackPlanes(uSeedRot * pos + uSeedOffset, uSeedRot * p2 + uSeedOffset);
         float crackAmt = gCrackAmt * clamp(uInclStrength, 0.0, 1.25)

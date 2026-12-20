@@ -222,7 +222,7 @@ vec4 evalFantasyCore(vec3 pos, vec3 d, float segLen, float ior, int bounce){
     vec3 diff = pos + d * sStar - sp;
     float dist2 = dot(diff, diff);
     // 明るさの階層: 大半はごく小さく暗い点、少数だけ明るい
-    float rank = pow(h2.y, 3.0);                    // 0..1、明るい星は少数
+    float rank = h2.y * h2.y * h2.y;                   // 0..1、明るい星は少数
     float size = 0.0032 + 0.0048 * rank;             // 芯の半径（従来の約1/3）
     if(dist2 > size * size * 90.0) continue;         // ハローの届く範囲外は捨てる
     float core = exp(-dist2 / (size * size));
