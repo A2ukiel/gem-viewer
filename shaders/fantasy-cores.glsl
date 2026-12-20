@@ -37,7 +37,7 @@ vec3 fcMetalNormal(vec3 p, float t){
 // 定数オフセットで全カットに同じ見え方になる。
 const float FC_CENTER_Y = 0.16;
 
-#if defined(FANTASY_STAR) || defined(FANTASY_THUNDER) || defined(FANTASY_FROST) || defined(FANTASY_TIDE)
+#if defined(FANTASY_STAR) || defined(FANTASY_THUNDER) || defined(FANTASY_FROST) || defined(FANTASY_TIDE) || defined(FANTASY_GALAXY) || defined(FANTASY_DRAGON)
 vec3 fcHash33(vec3 p){
   p = fract(p * vec3(0.1031, 0.1030, 0.0973));
   p += dot(p, p.yxz + 33.33);
@@ -541,6 +541,199 @@ vec4 evalFantasyCore(vec3 pos, vec3 d, float segLen, float ior, int bounce){
   avgWater *= mix(vec3(1.0), uCoreColor * 1.25, 0.18);
   vec3 rgb = avgWater + acc * bounceAtt / max(wAlpha, 0.35);
   return vec4(rgb * uCoreStrength, wAlpha * clamp(uCoreStrength, 0.0, 1.0));
+#elif defined(FANTASY_GALAXY)
+  // 銀河渦：構造物型。星空封入石（環境型）と違い、渦巻き銀河そのものが
+  // 石の中にある。中心の暖かいバルジ、2本の渦巻き腕、腕に沿った星屑と
+  // 星雲、腕の間の暗い塵の帯。銀河面は少し傾けてあり、石を回すと
+  // 見える角度が変わって視差で奥行きが出る。回転は差動回転で、
+  // 中心ほど速く外側ほど遅い（内側で約16秒、外縁で約40秒で1回転）。
+  vec3 acc = vec3(0.0);
+  float maxSeg = min(segLen, 1.65);
+  // 銀河面の基底（法線を鉛直から約24°傾ける）
+  vec3 gn = normalize(vec3(0.34, 1.0, 0.24));
+  vec3 gu = normalize(cross(vec3(0.0, 0.0, 1.0), gn));
+  vec3 gv = cross(gn, gu);
+  // --- 星雲＋バルジ＋円盤: 7点の体積サンプリング ---
+  float stepLen = maxSeg / 7.0;
+  for(int i = 0; i < 7; i++){
+    float s = (float(i) + 0.5) * stepLen;
+    vec3 sp = pos + d * s;
+    vec3 gp = vec3(dot(sp, gu), dot(sp, gn), dot(sp, gv)); // y=銀河面からの高さ
+    float r = length(gp.xz);
+    if(r > 0.92 || abs(gp.y) > 0.34) continue;
+    float theta = atan(gp.z, gp.x);
+    // 差動回転: 角速度は半径とともに落ちる
+    float omega = 0.16 / (0.30 + r);
+    // 渦巻き腕: 対数螺旋の位相。2本腕なので位相を2倍する
+    float phase = 2.0 * (theta + 2.6 * log(max(r, 0.05) / 0.12) - omega * t);
+    float arm = pow(0.5 + 0.5 * cos(phase), 3.6);
+    // 塵の帯: 腕の内側（位相をずらした所）に暗い筋
+    float dust = pow(0.5 + 0.5 * cos(phase - 1.15), 5.0);
+    float diskEnv = exp(-r / 0.34) * exp(-abs(gp.y) / (0.028 + 0.05 * r));
+    float bulge = exp(-r * r / 0.010) * exp(-gp.y * gp.y / 0.005);
+    // 星雲のむら（銀河座標で回るので腕と一緒に流れる）
+    float ca = cos(omega * t), sa = sin(omega * t);
+    vec2 rp = mat2(ca, -sa, sa, ca) * gp.xz;
+    float n1 = fbm(vec3(rp * 2.6, gp.y * 4.0) + vec3(1.7, 0.0, 4.2));
+    float n2 = fbm(vec3(rp * 5.2, gp.y * 6.0) - vec3(3.1, 0.0, 1.3));
+    float neb = smoothstep(0.36, 0.85, n1 * 0.72 + n2 * 0.42);
+    // 色: 中心は暖かい白〜金、腕は青白〜紫
+    vec3 armCol = mix(vec3(0.42, 0.52, 1.05), vec3(0.55, 0.34, 0.85),
+                      smoothstep(0.3, 0.85, n2));
+    armCol = mix(vec3(1.05, 0.78, 0.48), armCol, smoothstep(0.06, 0.34, r));
+    armCol *= mix(vec3(1.0), uCoreColor * 1.25, 0.18);
+    float dens = diskEnv * (0.07 + 1.15 * arm) * (0.35 + 0.85 * neb)
+               * (1.0 - 0.62 * dust * smoothstep(0.10, 0.30, r));
+    acc += armCol * dens * stepLen * 1.55;
+    // バルジの暖かい光と、円盤全体の淡い下地
+    acc += vec3(1.12, 0.82, 0.52) * bulge * stepLen * 2.3;
+    acc += vec3(0.10, 0.13, 0.34) * diskEnv * stepLen * 0.35;
+  }
+  // --- 星屑（130個）: 腕に沿って配置し、差動回転で流れる ---
+  int starCount = bounce == 0 ? 130 : 50;
+  for(int i = 0; i < 130; i++){
+    if(i >= starCount) break;
+    vec3 h1 = fcHash33(vec3(float(i) * 1.53, 7.9, 2.6));
+    vec3 h2 = fcHash33(vec3(3.3, float(i) * 2.29, 8.4));
+    float r = 0.05 + 0.70 * pow(h1.x, 0.72);
+    float armSide = step(0.5, h1.y) * 3.14159;
+    // 腕の中心線からの散らばり（外側ほど広がる）
+    float scatter = (h1.z + h2.x - 1.0) * (0.10 + 0.30 * r);
+    float omega = 0.16 / (0.30 + r);
+    float theta = armSide - 2.6 * log(r / 0.12) + scatter + omega * t;
+    float thick = 0.012 + 0.035 * r;
+    vec3 sp = gu * (r * cos(theta)) + gv * (r * sin(theta))
+            + gn * ((h2.y - 0.5) * 2.0 * thick);
+    float sStar = clamp(dot(sp - pos, d), 0.0, maxSeg);
+    vec3 diff = pos + d * sStar - sp;
+    float dist2 = dot(diff, diff);
+    float rank = pow(h2.z, 3.0);
+    float size = 0.0030 + 0.0046 * rank;
+    if(dist2 > size * size * 90.0) continue;
+    float core = exp(-dist2 / (size * size));
+    float halo = exp(-dist2 / (size * size * 14.0)) * (0.05 + 0.16 * rank);
+    float twinkle = 0.82 + 0.18 * sin(t * (0.4 + h2.x * 0.5) + h1.y * 41.0);
+    float bright = (0.14 + 3.2 * rank) * twinkle
+                 * (1.0 - 0.45 * smoothstep(0.55, 0.78, r));
+    // 色: 内側は金、外側は青白。まれに青緑の若い星
+    vec3 scol = mix(vec3(1.15, 0.84, 0.50), vec3(0.55, 0.68, 1.18),
+                    smoothstep(0.08, 0.42, r));
+    scol = mix(scol, vec3(0.45, 0.95, 0.85), step(0.96, h2.x) * 0.8);
+    vec3 ccol = mix(scol, vec3(1.0), core * 0.35 * rank);
+    acc += (ccol * core + scol * halo) * bright * 0.85;
+  }
+  float bounceAtt = bounce == 0 ? 1.0 : 0.38;
+  return vec4(acc * uCoreStrength * bounceAtt, 0.0);
+#elif defined(FANTASY_DRAGON)
+  // 竜眼：奇妙・恐怖の方向。縦長の瞳を持つ眼球が石の中にあり、
+  // 観察者を見つめ、ときどき視線を外し、瞬きする。眼球は解析的な
+  // 球面交差で描く（液体金属と同じ方式）ので、虹彩・瞳孔・まぶた・
+  // うるおいのハイライトまで球面上の模様として出せる。
+  // 視線追従は uRot の行から観察者方向（ワールド+Zを石ローカルへ
+  // 戻したもの）を得て、瞳の向きをそちらへ寄せる。遅れて追う感じと
+  // 視線外しは、前フレーム状態を持てないため時間関数で近似する:
+  // 小さな視線の揺れ（約1〜2秒周期）＋11秒周期で約2秒だけ大きく
+  // 視線を外す。瞬きは5.3秒周期で約0.27秒、まぶたが上下から閉じる。
+  float maxSeg = min(segLen, 1.65);
+  vec3 center = vec3(0.0, -0.04, 0.0);
+  float eyeR = 0.43 * (1.0 + 0.008 * sin(t * 0.9));
+  vec3 oc = pos - center;
+  float bq = dot(oc, d);
+  float cq = dot(oc, oc) - eyeR * eyeR;
+  float disc = bq * bq - cq;
+  if(disc < 0.0){
+    // 眼球を外れた光線には、琥珀色の淡い気配だけを残す
+    float sNear = clamp(-bq, 0.0, maxSeg);
+    vec3 diff = pos + d * sNear - center;
+    float glow = exp(-max(dot(diff, diff) - eyeR * eyeR, 0.0) / 0.018);
+    return vec4(vec3(0.45, 0.22, 0.04) * glow * 0.10 * uCoreStrength, 0.0);
+  }
+  float sHit = -bq - sqrt(disc);
+  if(sHit < 0.0) sHit = -bq + sqrt(disc);
+  if(sHit < 0.0 || sHit > maxSeg) return vec4(0.0);
+  vec3 hp = pos + d * sHit;
+  vec3 n = normalize(hp - center);
+  // --- 視線の向き（石ローカル座標） ---
+  vec3 row0 = vec3(uRot[0][0], uRot[1][0], uRot[2][0]);
+  vec3 row1 = vec3(uRot[0][1], uRot[1][1], uRot[2][1]);
+  vec3 row2 = vec3(uRot[0][2], uRot[1][2], uRot[2][2]);
+  vec3 obs = normalize(row2 + vec3(0.0, 0.0, 1e-5));   // 観察者方向
+  vec3 upW = normalize(row1 + vec3(0.0, 1e-5, 0.0));   // ワールド上向き
+  vec3 right0 = normalize(cross(upW, obs));
+  vec2 wander = vec2(0.10 * sin(t * 0.53) + 0.06 * sin(t * 1.31 + 1.7),
+                     0.07 * sin(t * 0.71 + 0.6) + 0.04 * sin(t * 1.73));
+  float awayPh = fract(t / 11.0);
+  float away = smoothstep(0.58, 0.64, awayPh)
+             * (1.0 - smoothstep(0.78, 0.85, awayPh));
+  vec2 awayDir = vec2(cos(t * 0.23) * 0.62, sin(t * 0.19 + 1.2) * 0.38);
+  vec2 gazeOff = wander + awayDir * away;
+  vec3 gaze = normalize(obs + right0 * gazeOff.x + upW * gazeOff.y);
+  vec3 upv = normalize(upW - gaze * dot(upW, gaze) + vec3(0.0, 1e-5, 0.0));
+  vec3 right = normalize(cross(upv, gaze));
+  // 眼球表面の座標（x=左右、y=上下、z=視線方向への出っ張り）
+  float ex = dot(n, right);
+  float ey = dot(n, upv);
+  float ez = dot(n, gaze);
+  // --- 虹彩と瞳孔 ---
+  float irisR = 0.62;
+  float rr = length(vec2(ex, ey)) / irisR;
+  float ang = atan(ey, ex);
+  float fiberN = vnoise(vec3(cos(ang) * 3.0, sin(ang) * 3.0, rr * 4.5));
+  float fibers = 0.5 + 0.5 * sin(ang * 90.0 + fiberN * 16.0);
+  vec3 irisCol = mix(vec3(1.18, 0.76, 0.22), vec3(0.88, 0.46, 0.07),
+                     smoothstep(0.08, 0.55, rr));
+  irisCol = mix(irisCol, vec3(0.30, 0.12, 0.015), smoothstep(0.55, 0.98, rr));
+  irisCol *= 0.72 + 0.38 * fibers + 0.30 * fiberN;
+  // 瞳孔の周りの明るい輪と、虹彩の外縁の暗い輪（limbal ring）
+  irisCol += vec3(0.55, 0.32, 0.05) * exp(-pow((rr - 0.30) / 0.10, 2.0));
+  irisCol *= 1.0 - 0.75 * smoothstep(0.88, 1.0, rr);
+  irisCol *= mix(vec3(1.0), uCoreColor * 1.2, 0.20);
+  // 縦長の瞳孔（レンズ型）。ゆっくり開閉する
+  float dilate = 0.5 + 0.5 * sin(t * 0.37 + 0.8);
+  float pupH = 0.43;
+  float pupW = 0.040 + 0.026 * dilate;
+  float pupShape = abs(ex) / max(pupW * sqrt(max(0.02, 1.0 - (ey / pupH) * (ey / pupH))), 1e-4);
+  float pupil = (1.0 - smoothstep(0.82, 1.12, pupShape))
+              * (1.0 - smoothstep(pupH * 0.92, pupH * 1.05, abs(ey)));
+  // --- 白目（白くせず、煙った琥珀色＋血走った筋） ---
+  float vein = pow(1.0 - abs(2.0 * vnoise(n * 6.5 + vec3(2.7)) - 1.0), 8.0);
+  vec3 sclera = vec3(0.075, 0.050, 0.028) * (0.75 + 0.5 * vnoise(n * 3.5));
+  sclera += vec3(0.16, 0.02, 0.01) * vein * smoothstep(0.55, 1.15, rr);
+  float irisMask = (1.0 - smoothstep(0.97, 1.03, rr)) * smoothstep(-0.25, 0.05, ez);
+  vec3 eyeCol = mix(sclera, irisCol, irisMask);
+  eyeCol = mix(eyeCol, vec3(0.004, 0.002, 0.001), pupil * irisMask);
+  // まぶたの影（開いていても上部に落ちる）
+  eyeCol *= 1.0 - 0.38 * smoothstep(0.42, 0.80, ey) * smoothstep(-0.1, 0.3, ez);
+  // --- 瞬き：まぶたが上下から閉じる ---
+  float blinkPh = fract((t + 1.1) / 5.3);
+  float closure = smoothstep(0.475, 0.498, blinkPh)
+                * (1.0 - smoothstep(0.502, 0.525, blinkPh));
+  float lidTop = mix(0.88, -0.16, closure);
+  float lidBot = mix(-0.88, -0.24, closure);
+  float front = smoothstep(-0.35, 0.0, ez);
+  float lidMask = max(smoothstep(lidTop - 0.035, lidTop + 0.035, ey),
+                      smoothstep(lidBot + 0.035, lidBot - 0.035, ey)) * front;
+  float scaleN = vnoise(n * 15.0 + vec3(6.1));
+  vec3 lidCol = vec3(0.045, 0.028, 0.014) * (0.65 + 0.75 * scaleN);
+  lidCol += vec3(0.13, 0.07, 0.015) * pow(scaleN, 3.0);
+  eyeCol = mix(eyeCol, lidCol, lidMask);
+  // まぶたの縁の暗い線
+  float lidEdge = exp(-pow((ey - lidTop) / 0.018, 2.0)) * front
+                * step(0.02, closure);
+  eyeCol *= 1.0 - 0.65 * lidEdge;
+  // --- うるおいのハイライトと縁の琥珀色 ---
+  vec3 lightW = normalize(vec3(-0.45, 0.75, 0.65));
+  vec3 lightL = vec3(dot(row0, lightW), dot(row1, lightW), dot(row2, lightW));
+  float ndv = max(dot(-d, n), 0.0);
+  float spec = pow(max(dot(reflect(d, n), lightL), 0.0), 120.0) * 1.25
+             + pow(max(dot(reflect(d, n), lightL), 0.0), 18.0) * 0.16;
+  eyeCol += vec3(1.0, 0.96, 0.88) * spec * (1.0 - lidMask * 0.75);
+  eyeCol += vec3(0.50, 0.24, 0.04) * pow(1.0 - ndv, 3.0) * 0.55;
+  // 球面の陰影（下側を沈めて立体感を出す）
+  eyeCol *= 0.55 + 0.55 * max(dot(n, lightL), 0.0);
+  float bounceAtt = bounce == 0 ? 1.0 : 0.45;
+  float alpha = 0.94 * bounceAtt * clamp(uCoreStrength, 0.0, 1.0);
+  return vec4(eyeCol * uCoreStrength * (bounce == 0 ? 1.0 : 0.75), alpha);
 #else
   return vec4(0.0);
 #endif

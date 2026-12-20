@@ -1,7 +1,7 @@
 /*
  * 石種パラメータ表・材質タイプ定義
  */
-import { INCLUSION_RECIPES } from './inclusions.js?v=20261220-v13';
+import { INCLUSION_RECIPES } from './inclusions.js?v=20261220-v12';
 
 /* ================= 4. 石種パラメータ表 ================= */
 /* 石種パラメータ表。absAlong / absAcross は425〜695nmの8波長における吸収係数で、
@@ -385,6 +385,32 @@ var STONES = [
     fireLabel: '潮の強さ', inclLabel: '曇り',
     specMain: 'ファンタジー ／ 小さな海の封入 ／ 屈折率 1.82',
     specNote: '淡い青の結晶の中に小さな海があり、潮の満ち引きで水位が上下する' },
+  { key: 'core-galaxy', materialType: 'faceted-transparent', inclusion: 'custom-none', group: 'fantasy',
+    fantasyCore: 'galaxy', coreColor: [0.72, 0.70, 1.00], coreStrength: 1.0,
+    title: '銀河渦石', short: '銀河渦石',
+    accent: '#b8b0ff', accentBg: 'rgba(90,80,200,.34)',
+    dotGradient: 'radial-gradient(circle at 50% 50%, #fff3d8 0%, #c8a86a 14%, #5a5ab8 42%, #14143a 72%, #04040f 100%)',
+    ior: 1.95, dispersion: 0.030,
+    absAlong: [0.82, 0.62, 0.56, 0.98, 1.55, 1.88, 1.74, 1.34],
+    absAcross: [0.86, 0.66, 0.60, 1.02, 1.59, 1.92, 1.78, 1.38],
+    fluor: [0, 0, 0], gain: 1.06, edge: 0.15, desat: 0.0,
+    halo: [0.10, 0.10, 0.24], scatter: [0.16, 0.70, 0.80, 1.00],
+    fireLabel: '銀河の明るさ', inclLabel: '曇り',
+    specMain: 'ファンタジー ／ 渦巻き銀河の封入 ／ 屈折率 1.95',
+    specNote: '深い紺の結晶の中で渦巻き銀河がゆっくり回り、腕の星屑が流れる' },
+  { key: 'core-dragon', materialType: 'faceted-transparent', inclusion: 'custom-none', group: 'fantasy',
+    fantasyCore: 'dragon', coreColor: [1.00, 0.62, 0.15], coreStrength: 1.0,
+    title: '竜眼石', short: '竜眼石',
+    accent: '#e8a83c', accentBg: 'rgba(190,120,25,.34)',
+    dotGradient: 'radial-gradient(circle at 50% 50%, #0a0502 0%, #0a0502 8%, #e8a83c 22%, #7a4410 48%, #1c0f04 78%, #050302 100%)',
+    ior: 1.92, dispersion: 0.028,
+    absAlong: [1.90, 1.55, 1.15, 0.75, 0.45, 0.30, 0.28, 0.35],
+    absAcross: [1.94, 1.59, 1.19, 0.79, 0.48, 0.32, 0.30, 0.37],
+    fluor: [0, 0, 0], gain: 1.05, edge: 0.18, desat: 0.0,
+    halo: [0.22, 0.12, 0.03], scatter: [0.16, 0.72, 0.84, 1.00],
+    fireLabel: '眼の明るさ', inclLabel: '曇り',
+    specMain: 'ファンタジー ／ 竜の眼の封入 ／ 屈折率 1.92',
+    specNote: '暗い琥珀の結晶の中で縦長の瞳が観察者を見つめ、ときどき瞬きする' },
   // カスタム枠：既存23種とは別の組み合わせ専用の枠。ここにある値は
   // 既定の組み合わせ（ダイヤモンド＋ラウンド＋遊色）の表示用で、実際の
   // 描画パラメータはインスタンスごとの設定から組み立て直す

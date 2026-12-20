@@ -1,9 +1,9 @@
 /*
  * カスタム枠のカタログ・設定正規化・石定義ビルダー
  */
-import { STONES, MATERIAL_TYPES, MATERIAL_CODE } from './stones.js?v=20261220-v13';
-import { CUTS } from './cuts.js?v=20261220-v13';
-import { numOr } from './utils.js?v=20261220-v13';
+import { STONES, MATERIAL_TYPES, MATERIAL_CODE } from './stones.js?v=20261220-v12';
+import { CUTS } from './cuts.js?v=20261220-v12';
+import { numOr } from './utils.js?v=20261220-v12';
 
 /* ---------- カスタム枠のカタログと設定 ---------- */
 var CUSTOM_EFFECTS = [
@@ -63,7 +63,9 @@ var CUSTOM_CORES = [
   { key: 'star', label: '星空', color: [0.62, 0.72, 1.00] },
   { key: 'thunder', label: '封雷', color: [0.65, 0.72, 1.00] },
   { key: 'frost', label: '霜華', color: [0.75, 0.88, 1.00] },
-  { key: 'tide', label: '潮汐', color: [0.35, 0.75, 0.95] }
+  { key: 'tide', label: '潮汐', color: [0.35, 0.75, 0.95] },
+  { key: 'galaxy', label: '銀河渦', color: [0.72, 0.70, 1.00] },
+  { key: 'dragon', label: '竜眼', color: [1.00, 0.62, 0.15] }
 ];
 
 function defaultCustomConfig() {
