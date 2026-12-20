@@ -191,82 +191,17 @@ function buildOval() {
   return scalePlanes(buildRound(), 0.74, 1.0, 1.04);
 }
 
-/* アッシャーカット（57面）：正方形のロイヤル風ステップカット（合わせ鏡） */
-function buildAsscher() {
-  var halfW = 0.88, cornerCut = 0.44, yShift = 0.30;
-  var dirs = [[1, 0, halfW], [-1, 0, halfW], [0, 1, halfW], [0, -1, halfW]];
-  var diagSup = (halfW * 2 - cornerCut) / Math.SQRT2;
-  [1, -1].forEach(function (sx) {
-    [1, -1].forEach(function (sz) { dirs.push([sx / Math.SQRT2, sz / Math.SQRT2, diagSup]); });
-  });
-  var crown = [[0, 0], [0.08, 0.07], [0.17, 0.17], [0.27, 0.31]];
-  var pav = [[0, 0], [0.22, 0.14], [0.44, 0.30], [0.66, 0.49], [0.96, 0.88]];
-  var planes = [[0, 1, 0, 0.27 + yShift]];
-  function addSteps(prof, sign) {
-    for (var s = 0; s + 1 < prof.length; s++) {
-      var h0 = prof[s][0], in0 = prof[s][1];
-      var th = Math.atan2(prof[s + 1][0] - h0, prof[s + 1][1] - in0);
-      var sinT = Math.sin(th), cosT = Math.cos(th);
-      dirs.forEach(function (dir) {
-        var n = [dir[0] * sinT, sign * cosT, dir[1] * sinT];
-        planes.push([n[0], n[1], n[2], sinT * (dir[2] - in0) + cosT * h0 + n[1] * yShift]);
-      });
-    }
-  }
-  addSteps(crown, 1);
-  addSteps(pav, -1);
-  return planes;
-}
-
-/* クッションカット（65面）：角を柔らかく膨らませたピロー型ブリリアント */
-function buildCushion() {
-  var yOff = 0.29, pExp = 3.2;
-  var qExp = pExp / (pExp - 1);
-  var r = 0.90;
-  function supDist(dx, dz) {
-    return r * Math.pow(Math.pow(Math.abs(dx), qExp) + Math.pow(Math.abs(dz), qExp), 1 / qExp);
-  }
-  var dirs16 = [], dirs8 = [];
-  for (var i = 0; i < 16; i++) {
-    var a = i * 22.5 * D, dx = Math.sin(a), dz = Math.cos(a);
-    var d = [dx, dz, supDist(dx, dz)];
-    dirs16.push(d);
-    if (i % 2 === 0) dirs8.push(d);
-  }
-  var planes = [[0, 1, 0, 0.28 + yOff]]; // 1
-  function addRing(list, sign, h0, in0, dh, din) {
-    var th = Math.atan2(dh, din), sinT = Math.sin(th), cosT = Math.cos(th);
-    list.forEach(function (dir) {
-      var n = [dir[0] * sinT, sign * cosT, dir[1] * sinT];
-      planes.push([n[0], n[1], n[2], sinT * (dir[2] - in0) + cosT * h0 + n[1] * yOff]);
-    });
-  }
-  addRing(dirs16, 1, 0.00, 0.00, 0.14, 0.15);  // 16
-  addRing(dirs8, 1, 0.14, 0.15, 0.14, 0.21);   // 8
-  addRing(dirs16, -1, 0.00, 0.00, 0.25, 0.18); // 16
-  addRing(dirs16, -1, 0.25, 0.18, 0.28, 0.26); // 16
-  addRing(dirs8, -1, 0.53, 0.44, 0.30, 0.36);  // 8 -> 65
-  return planes;
-}
-
-/* ペアシェイプ（57面）：ティアドロップ（雫型）ブリリアント */
-function buildPear() {
+/* ブリリアント系の頂点列（ラウンドと同じ面配置）を座標変換して作る */
+function brilliantFacets(transform) {
   var crownH = 0.286, pavDepth = 0.864, yOff = 0.289;
-  function pearPt(r, angDeg, y) {
-    var a = angDeg * D;
-    var x = r * Math.sin(a), z = r * Math.cos(a);
-    var t = Math.max(0, z / Math.max(r, 1e-4));
-    var taper = 1 - 0.28 * t * t;
-    return [x * 0.78 * taper, y, z * 1.08 + 0.08 * t * t * r];
-  }
   var T = [], S = [], G = [], Q = [], i, k;
   for (i = 0; i < 8; i++) {
-    T.push(pearPt(0.584, i * 45, crownH + yOff));
-    S.push(pearPt(0.78, 22.5 + i * 45, 0.192 + yOff));
-    Q.push(pearPt(0.62, 22.5 + i * 45, -0.369 + yOff));
+    T.push(transform(pt(0.584, i * 45, crownH + yOff)));
+    S.push(transform(pt(0.78, 22.5 + i * 45, 0.192 + yOff)));
+    Q.push(transform(pt(0.62, 22.5 + i * 45, -0.369 + yOff)));
   }
-  for (k = 0; k < 16; k++) G.push(pearPt(1.0, k * 22.5, yOff));
-  var C = [0, -pavDepth + yOff, -0.04];
+  for (k = 0; k < 16; k++) G.push(transform(pt(1.0, k * 22.5, yOff)));
+  var C = transform([0, -pavDepth + yOff, 0]);
   var facets = [T.slice()];
   for (i = 0; i < 8; i++) {
     var j = (i + 1) % 8, p = (i + 7) % 8;
@@ -278,7 +213,78 @@ function buildPear() {
     facets.push([G[2 * i], Q[i], G[2 * i + 1]]);
     facets.push([G[2 * i + 1], Q[i], G[(2 * i + 2) % 16]]);
   }
-  return facetsToPlanes(facets);
+  return facets;
+}
+
+/* アッシャーカット（57面＋キューレット）：角を落とした正方形のステップカット。
+   八角形の輪（リング）を同心状に積み、クラウン3段・パビリオン4段の
+   ステップ面で小さな八角形キューレットへ収束させる（合わせ鏡の模様）。
+   テーブル約65%、全深さ約68%。 */
+function buildAsscher() {
+  function ring(w, c, y) {
+    var pts = [];
+    [1, -1].forEach(function (sx) {
+      [1, -1].forEach(function (sz) {
+        pts.push([sx * w, y, sz * (w - c)]);
+        pts.push([sx * (w - c), y, sz * w]);
+      });
+    });
+    pts.sort(function (a, b) { return Math.atan2(a[2], a[0]) - Math.atan2(b[2], b[0]); });
+    return pts;
+  }
+  var girdle = ring(0.88, 0.44, 0.32);
+  var crown = [ring(0.795, 0.40, 0.40), ring(0.705, 0.355, 0.48), ring(0.575, 0.29, 0.57)];
+  var pav = [ring(0.79, 0.395, 0.13), ring(0.65, 0.325, -0.10),
+             ring(0.47, 0.235, -0.33), ring(0.13, 0.065, -0.62)];
+  var facets = [crown[crown.length - 1].slice()]; // テーブル
+  var rings = [girdle].concat(crown);
+  var r, i;
+  for (r = 0; r + 1 < rings.length; r++) {
+    for (i = 0; i < 8; i++) {
+      facets.push([rings[r][i], rings[r][(i + 1) % 8],
+                   rings[r + 1][(i + 1) % 8], rings[r + 1][i]]);
+    }
+  }
+  rings = [girdle].concat(pav);
+  for (r = 0; r + 1 < rings.length; r++) {
+    for (i = 0; i < 8; i++) {
+      facets.push([rings[r][i], rings[r][(i + 1) % 8],
+                   rings[r + 1][(i + 1) % 8], rings[r + 1][i]]);
+    }
+  }
+  facets.push(pav[pav.length - 1].slice()); // キューレット
+  return facetsToPlanes(facets); // 1 + 24 + 32 + 1 = 58平面
+}
+
+/* クッションブリリアント（57面）：丸い四隅の輪郭にブリリアントの面配置。
+   ラウンドの頂点を、角度ごとに超楕円（指数3.4）の輪郭へ寄せる。
+   内側の頂点ほど寄せを弱めてテーブルが膨らみすぎないようにする。
+   図の65面はモディファイド型だが、ここでは標準型の57面とする。 */
+function buildCushion() {
+  var pExp = 3.4;
+  function transform(v) {
+    var x = v[0], y = v[1], z = v[2];
+    var r = Math.hypot(x, z);
+    if (r < 1e-9) return v;
+    var c = Math.abs(x / r), s = Math.abs(z / r);
+    var target = Math.pow(Math.pow(c, pExp) + Math.pow(s, pExp), -1 / pExp);
+    var k = (1 + (target - 1) * r * r) * 0.92;
+    return [x * k, y, z * k];
+  }
+  return facetsToPlanes(brilliantFacets(transform));
+}
+
+/* ペアシェイプ（57面）：先端が尖り底が丸く膨らむ雫型ブリリアント。
+   先端（+z）へ近づくほど横幅を絞り、先端方向へ伸ばす。長短比約1.47。 */
+function buildPear() {
+  function transform(v) {
+    var x = v[0], y = v[1], z = v[2];
+    var r = Math.hypot(x, z);
+    var t = r > 1e-9 ? Math.max(0, z / r) : 0;
+    var taper = 1 - 0.38 * t * t;
+    return [x * 0.76 * taper, y, z * 1.04 + 0.16 * t * t * r];
+  }
+  return facetsToPlanes(brilliantFacets(transform));
 }
 
 /* 台座の爪位置：[方向x, 方向z, ガードル半径]。ラウンドは6本爪、
@@ -326,7 +332,7 @@ var CUTS = [
   { key: 'asscher', name: 'アッシャーカット', shape: 'faceted', bound: 1.10, planes: buildAsscher(),
     prongs: cornerProngs(0.68, 0.68), girdleY: 0.30, clawY: 0.44, clawIn: 0.08,
     shadowRadii: [0.95, 0.66], shadowMod: 1 },
-  { key: 'cushion', name: 'クッションカット', shape: 'faceted', bound: 1.12, planes: buildCushion(),
+  { key: 'cushion', name: 'クッションブリリアント', shape: 'faceted', bound: 1.12, planes: buildCushion(),
     prongs: cornerProngs(0.68, 0.68), girdleY: 0.29, clawY: 0.42, clawIn: 0.08,
     shadowRadii: [0.95, 0.65], shadowMod: 1 },
   { key: 'pear', name: 'ペアシェイプ', shape: 'faceted', bound: 1.24, planes: buildPear(),
