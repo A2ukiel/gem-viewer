@@ -168,6 +168,11 @@
   }
   .slider { display: flex; align-items: center; gap: 10px; }
   .slider output { font-size: 12px; color: #e6dfc9; min-width: 2.6em; font-variant-numeric: tabular-nums; }
+  .group.angles { gap: 12px; flex-wrap: wrap; justify-content: center; }
+  .angle-slider { display: flex; align-items: center; gap: 6px; }
+  .angle-slider .axis { font-size: 11px; letter-spacing: .12em; color: var(--accent); font-weight: 500; }
+  .angle-slider input[type="range"] { width: 88px; }
+  .angle-slider output { font-size: 11.5px; color: #e6dfc9; min-width: 3.1em; text-align: right; font-variant-numeric: tabular-nums; }
   input[type="range"] {
     -webkit-appearance: none; appearance: none; width: 104px; height: 38px;
     background: transparent; cursor: pointer; margin: 0;
@@ -423,7 +428,7 @@
 </header>
 
 <div class="version">12月20日版4 ・ 全23種＋カスタム</div>
-<div class="hint">ドラッグ／矢印・WASDで傾ける（Shiftで微調整）<br>ホイール／＋−で拡大・ダブルクリック／Rでリセット<br>Spaceで停止・[ ]で石種・1–4でカット・Lで照明</div>
+<div class="hint">ドラッグ／矢印・WASDでX・Y回転（Shift+ドラッグ／Q・EでZ回転）<br>ホイール／＋−で拡大・ダブルクリック／Rでリセット<br>Spaceで停止・[ ]で石種・1–4でカット・Lで照明</div>
 
 <div class="panel" role="group" aria-label="表示の調整">
   <section class="custom-panel" id="customPanel" aria-label="カスタム石のパラメータ" hidden>
@@ -520,8 +525,8 @@
   <div class="group">
     <span class="label">トーン</span>
     <div class="seg" id="tonemapSeg">
-      <button type="button" data-tonemap="agx" aria-pressed="true" title="AgX (Punchy)：高輝度閃光と彩度の両立">AgX</button>
-      <button type="button" data-tonemap="neutral" aria-pressed="false" title="Khronos PBR Neutral：地色忠実">忠実</button>
+      <button type="button" data-tonemap="agx" aria-pressed="true" title="AgX（美観・商業写真）：ソフト吸収・死角救済・追従キッカー・スターグレア">AgX</button>
+      <button type="button" data-tonemap="neutral" aria-pressed="false" title="忠実（物理寄り）：純Beer-Lambert吸収・救済オフ・Khronos PBR Neutral">忠実</button>
     </div>
   </div>
   <div class="group slider">
@@ -542,8 +547,13 @@
   <div class="group">
     <button class="btn" id="newIndividualBtn" type="button" title="新しい個体 (N)">新しい個体</button>
   </div>
+  <div class="group angles" aria-label="角度（360°回転）">
+    <span class="label">角度</span>
+    <label class="angle-slider" for="rotX"><span class="axis">X</span><input id="rotX" type="range" min="0" max="360" step="1" value="70" /><output id="rotXOut" for="rotX">70°</output></label>
+    <label class="angle-slider" for="rotY"><span class="axis">Y</span><input id="rotY" type="range" min="0" max="360" step="1" value="20" /><output id="rotYOut" for="rotY">20°</output></label>
+    <label class="angle-slider" for="rotZ"><span class="axis">Z</span><input id="rotZ" type="range" min="0" max="360" step="1" value="0" /><output id="rotZOut" for="rotZ">0°</output></label>
+  </div>
   <div class="group actions">
-    <button class="btn" id="pedestalBtn" type="button" aria-pressed="true" title="台座の表示切替 (P)">台座</button>
     <button class="btn" id="pauseBtn" type="button" aria-pressed="false" title="一時停止／動かす (Space)">一時停止</button>
     <button class="btn" id="resetBtn" type="button" title="視点リセット (R / ダブルクリック)">視点リセット</button>
     <button class="btn" id="libraryBtn" type="button">ライブラリ</button>
@@ -586,7 +596,7 @@
   viewer.setFire(2.6);
   viewer.setInclusion(1.0);
   viewer.setSway(0.55);
-  viewer.setPedestal(true);
+  viewer.setView({ pitch: 1.22, yaw: 0.35, roll: 0 });
   viewer.setPlaying(false);
   viewer.resetView();
   viewer.newIndividual();
@@ -643,8 +653,8 @@
 
 <!-- ES Modules 構成（src/ + shaders/）。ビルド不要で GitHub Pages 上で直接動作 -->
 <script type="module">
-import { GemRenderer } from './src/index.js?v=20261220-polish';
-import { createGemLoading } from './src/loading.js?v=20261220-polish';
+import { GemRenderer } from './src/index.js?v=20261220-xyz360';
+import { createGemLoading } from './src/loading.js?v=20261220-xyz360';
 
 (function () {
   'use strict';
@@ -675,9 +685,9 @@ import { createGemLoading } from './src/loading.js?v=20261220-polish';
   try {
     viewer = await GemRenderer.createAsync(canvas, {
       stone: 'opal', cut: 'round', lighting: 'spot',
-      fire: 2.6, sway: 0.55, inclusion: 1.0, pedestal: true, fitWindow: true,
+      fire: 2.6, sway: 0.55, inclusion: 1.0, pedestal: false, fitWindow: true,
       asyncInit: true,
-      shaderVersion: '20261220-polish',
+      shaderVersion: '20261220-xyz360',
       onStateChange: function (st) { syncPause(st.playing); },
       // 非同期コンパイル完了時にキャプションとローディング表示を更新する
       onProgramChange: function (info) {
@@ -936,10 +946,6 @@ import { createGemLoading } from './src/loading.js?v=20261220-polish';
       var nextLight = (viewer.getState().lightingIndex + 1) % GemRenderer.lightingPresets.length;
       var preset = viewer.setLighting(nextLight);
       syncSeg(lightingSeg, 'lighting', preset.key);
-    } else if (code === 'KeyP') {
-      e.preventDefault();
-      var on = viewer.setPedestal(!viewer.getState().pedestal);
-      pedestalBtn.setAttribute('aria-pressed', String(on));
     } else if (code === 'KeyN') {
       e.preventDefault();
       viewer.newIndividual();
@@ -1123,16 +1129,58 @@ import { createGemLoading } from './src/loading.js?v=20261220-polish';
   syncPause();
   document.getElementById('resetBtn').addEventListener('click', function () {
     viewer.resetView();
+    syncAngleSliders(true);
   });
   document.getElementById('newIndividualBtn').addEventListener('click', function () {
     viewer.newIndividual();
     syncCaption();
   });
-  var pedestalBtn = document.getElementById('pedestalBtn');
-  pedestalBtn.addEventListener('click', function () {
-    var on = viewer.setPedestal(!viewer.getState().pedestal);
-    pedestalBtn.setAttribute('aria-pressed', String(on));
-  });
+
+  // X / Y / Z 軸 360° 角度スライダー（ドラッグ・キー操作とも同期）
+  var rotInputs = {
+    pitch: { input: document.getElementById('rotX'), out: document.getElementById('rotXOut'), active: false },
+    yaw: { input: document.getElementById('rotY'), out: document.getElementById('rotYOut'), active: false },
+    roll: { input: document.getElementById('rotZ'), out: document.getElementById('rotZOut'), active: false }
+  };
+  function radToDeg360(rad) {
+    var d = Math.round((rad * 180) / Math.PI) % 360;
+    return d < 0 ? d + 360 : d;
+  }
+  function bindAngle(axisKey) {
+    var entry = rotInputs[axisKey];
+    entry.input.addEventListener('pointerdown', function () { entry.active = true; });
+    entry.input.addEventListener('pointerup', function () { entry.active = false; });
+    entry.input.addEventListener('pointercancel', function () { entry.active = false; });
+    entry.input.addEventListener('blur', function () { entry.active = false; });
+    entry.input.addEventListener('input', function () {
+      var deg = parseFloat(entry.input.value);
+      var patch = {};
+      patch[axisKey] = (deg * Math.PI) / 180;
+      viewer.setView(patch);
+      entry.out.textContent = (Math.round(deg) % 360) + '°';
+    });
+  }
+  bindAngle('pitch');
+  bindAngle('yaw');
+  bindAngle('roll');
+  function syncAngleSliders(force) {
+    var st = viewer.getState();
+    ['pitch', 'yaw', 'roll'].forEach(function (k) {
+      var entry = rotInputs[k];
+      if (!force && entry.active) return;
+      var deg = radToDeg360(st[k]);
+      var text = deg + '°';
+      if (force || entry.out.textContent !== text) {
+        entry.input.value = String(deg);
+        entry.out.textContent = text;
+      }
+    });
+  }
+  syncAngleSliders(true);
+  (function tickAngles() {
+    if (!document.hidden) syncAngleSliders(false);
+    requestAnimationFrame(tickAngles);
+  })();
 
   /* ライブラリのダウンロードと使用例 */
   var libraryDialog = document.getElementById('libraryDialog');

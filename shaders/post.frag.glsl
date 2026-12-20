@@ -134,7 +134,13 @@ void main(){
   vec3 hdr = fxaa(vUv);
   if(uBloomStrength > 0.001){
     vec3 bloom = max(texture2D(uBloomTex, vUv).rgb, vec3(0.0));
-    hdr += (bloom + starGlare(vUv)) * uBloomStrength;
+    if(uTonemap > 0.5){
+      // 忠実モード：スターグレアを切り、丸いブルームのみ控えめに添える
+      hdr += bloom * (uBloomStrength * 0.45);
+    } else {
+      // AgX美観モード：ブルーム＋高閾値の極薄スターグレア
+      hdr += (bloom + starGlare(vUv)) * uBloomStrength;
+    }
   }
   hdr = gamutCompress(hdr * uExposure);
   vec3 mapped = uTonemap > 0.5 ? pbrNeutral(hdr) : agxPunchy(hdr);

@@ -55,7 +55,7 @@ export function attachControls(canvas, state, hooks) {
     try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, t: performance.now() });
     state.dragging = true;
-    state.velYaw = state.velPitch = 0;
+    state.velYaw = state.velPitch = state.velRoll = 0;
     if (pointers.size === 2) {
       const pts = Array.from(pointers.values());
       pinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
@@ -89,11 +89,16 @@ export function attachControls(canvas, state, hooks) {
       const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
       if (pinchDist > 0) state.dist = clamp(state.dist * pinchDist / d, 2.9, 5.4);
       pinchDist = d;
+    } else if (e.shiftKey) {
+      state.roll += dx * 0.008;
+      state.velRoll = clamp((dx * 0.008) / moveDt, -12, 12);
+      state.velYaw = state.velPitch = 0;
     } else {
       state.yaw += dx * 0.008;
-      state.pitch = clamp(state.pitch + dy * 0.006, -0.55, 1.42);
+      state.pitch += dy * 0.006;
       state.velYaw = clamp((dx * 0.008) / moveDt, -12, 12);
       state.velPitch = clamp((dy * 0.006) / moveDt, -10, 10);
+      state.velRoll = 0;
     }
   }
 
@@ -108,7 +113,7 @@ export function attachControls(canvas, state, hooks) {
   function endPointer(e) {
     const prev = pointers.get(e.pointerId);
     if (prev && performance.now() - prev.t > 80) {
-      state.velYaw = state.velPitch = 0;
+      state.velYaw = state.velPitch = state.velRoll = 0;
     }
     pointers.delete(e.pointerId);
     if (pointers.size === 0) state.dragging = false;
@@ -150,6 +155,8 @@ export function attachControls(canvas, state, hooks) {
     if (code === 'ArrowRight' || code === 'KeyD') return 'right';
     if (code === 'ArrowUp' || code === 'KeyW') return 'up';
     if (code === 'ArrowDown' || code === 'KeyS') return 'down';
+    if (code === 'KeyQ') return 'rollLeft';
+    if (code === 'KeyE') return 'rollRight';
     if (e.key === '+' || e.key === '=' || code === 'NumpadAdd') return 'zoomIn';
     if (e.key === '-' || e.key === '_' || code === 'NumpadSubtract') return 'zoomOut';
     return '';
@@ -172,7 +179,7 @@ export function attachControls(canvas, state, hooks) {
       e.preventDefault();
       markDirty();
       keysDown.set(e.code || e.key, hold);
-      state.velYaw = state.velPitch = 0;
+      state.velYaw = state.velPitch = state.velRoll = 0;
       return;
     }
     if (e.repeat) return;
@@ -200,13 +207,15 @@ export function attachControls(canvas, state, hooks) {
   function readKeyState() {
     const yaw = (hasHoldAction('right') ? 1 : 0) - (hasHoldAction('left') ? 1 : 0);
     const pitch = (hasHoldAction('down') ? 1 : 0) - (hasHoldAction('up') ? 1 : 0);
+    const roll = (hasHoldAction('rollRight') ? 1 : 0) - (hasHoldAction('rollLeft') ? 1 : 0);
     const zoom = (hasHoldAction('zoomOut') ? 1 : 0) - (hasHoldAction('zoomIn') ? 1 : 0);
     return {
       yaw,
       pitch,
+      roll,
       zoom,
-      rotating: yaw !== 0 || pitch !== 0,
-      active: yaw !== 0 || pitch !== 0 || zoom !== 0,
+      rotating: yaw !== 0 || pitch !== 0 || roll !== 0,
+      active: yaw !== 0 || pitch !== 0 || roll !== 0 || zoom !== 0,
       shiftHeld
     };
   }

@@ -42,18 +42,6 @@ uniform vec3 uSeedOffset;
 uniform float uSeedDensity;
 uniform float uSeedIncl;
 uniform vec3 uStoneTint;
-uniform float uPedestal;
-uniform vec4 uProngs[6];
-uniform float uGirdleY;
-uniform float uClawY;
-uniform float uClawIn;
-uniform float uPivotY;
-uniform vec2 uShadowRadii;
-uniform float uShadowMod;
-uniform vec3 uCausticTint;
-uniform float uCausticStrength;
-uniform vec2 uPose;
-uniform float uTime;
 uniform float uMaterial;
 uniform float uShape;
 uniform float uCustom;
@@ -65,6 +53,8 @@ uniform vec3 uCustomTint;
 uniform float uCustomTintAmt;
 uniform float uCustomHue;
 uniform sampler2D uEnvTex;
+uniform float uHyperReal;
+uniform vec3 uKickerDir;
 
 vec3 rotX(vec3 v, float a){ float c=cos(a), s=sin(a);
   return vec3(v.x, c*v.y - s*v.z, s*v.y + c*v.z); }
@@ -124,7 +114,10 @@ vec3 envRaw(vec3 dWorld){
   float head = headFactor(dWorld);
   vec3 d = rotY(dWorld, uEnvSway.x);
   d = rotX(d, uEnvRotX + uEnvSway.y);
-  return (sampleEnvMap(d) * head + samplePointLights(d)) * uIntScale;
+  vec3 kicker = uHyperReal > 0.001
+    ? pointSpot(dWorld, uKickerDir, 0.018, vec3(1.00, 0.99, 0.96), 22.0 * uHyperReal)
+    : vec3(0.0);
+  return (sampleEnvMap(d) * head + samplePointLights(d) + kicker) * uIntScale;
 }
 vec3 envCheap(vec3 dWorld){
   vec3 d = rotY(dWorld, uEnvSway.x);
@@ -338,18 +331,25 @@ const vec4 KB_B = vec4(-0.0497, -0.0109, -0.0015, -0.0002);
 // アレキサンドライトのように青緑と赤に透過の窓を持つ石では、光源の分光が
 // 変わるだけでどちらの窓が勝つかが入れ替わり、変色が自然に出る
 vec3 spectralColor(float pathAlong, float pathAcross, int chan){
+  // AgX美観モード（uHyperReal=1）では、波長ごとの吸収比（色相・彩度・多色性）を
+  // 崩さないようスカラーの光路長そのものをソフト圧縮して長光路の黒潰れを防ぎ、
+  // 忠実モード（0）では純粋なBeer-Lambertの物理減衰を保つ
+  float pLen = pathAlong + pathAcross;
+  float pScale = mix(1.0, 1.0 / (1.0 + pLen * 0.14), uHyperReal);
+  float effAlong = pathAlong * pScale;
+  float effAcross = pathAcross * pScale;
   vec4 tA = vec4(0.0);
   vec4 tB = vec4(0.0);
   if(chan == 2){ // 青の経路：425/465/505nm
-    tA = exp(-(uAbsAlongA * pathAlong + uAbsAcrossA * pathAcross)) * uSpecA
+    tA = exp(-(uAbsAlongA * effAlong + uAbsAcrossA * effAcross)) * uSpecA
        * vec4(1.0, 1.0, 1.0, 0.0);
   } else if(chan == 1){ // 緑の経路：545/585nm
-    tA = exp(-(uAbsAlongA * pathAlong + uAbsAcrossA * pathAcross)) * uSpecA
+    tA = exp(-(uAbsAlongA * effAlong + uAbsAcrossA * effAcross)) * uSpecA
        * vec4(0.0, 0.0, 0.0, 1.0);
-    tB = exp(-(uAbsAlongB * pathAlong + uAbsAcrossB * pathAcross)) * uSpecB
+    tB = exp(-(uAbsAlongB * effAlong + uAbsAcrossB * effAcross)) * uSpecB
        * vec4(1.0, 0.0, 0.0, 0.0);
   } else { // 赤の経路：625/660/695nm
-    tB = exp(-(uAbsAlongB * pathAlong + uAbsAcrossB * pathAcross)) * uSpecB
+    tB = exp(-(uAbsAlongB * effAlong + uAbsAcrossB * effAcross)) * uSpecB
        * vec4(0.0, 1.0, 1.0, 1.0);
   }
   return vec3(dot(tA, KR_A) + dot(tB, KR_B),
@@ -630,135 +630,24 @@ vec3 traceChannel(vec3 ro, vec3 rd, vec4 entry, float ior, int chan){
     d = reflect(d, n2);
     pos = p2;
   }
+  // 死角（消光・規定回数未脱出）の救済：AgX美観モードのみ残余エネルギーの
+  // 一部を柔らかい環境平均光＋体積透過色として戻し、コントラストを保ちつつ黒抜けを緩和する
+  if(uHyperReal > 0.001 && weight > 0.01){
+    float attRem = exp(-tauExt / (1.0 + tauExt * 0.32));
+    vec3 specRem = spectralColor(pathAlong * 0.85, pathAcross * 0.85, chan);
+    total += weight * (0.12 * uHyperReal) * (0.22 * uIntScale) * specRem * attRem;
+  }
   return total;
 }
 #endif
 
 vec3 background(vec2 uv, vec3 rd){
   vec3 c = mix(uBgBottom, uBgTop, smoothstep(-1.0, 1.0, uv.y));
-  // 石の背後の柔らかい光の輪と、下の台座の反射光
+  // 石の背後の柔らかい光の輪
   float halo = exp(-dot(uv - vec2(0.0, uYOffset), uv - vec2(0.0, uYOffset)) * 2.6);
-  vec3 haloCol = uHalo;
-  c += haloCol * halo;
-  vec2 fp = (uv - vec2(0.0, uYOffset - 0.78)) * vec2(1.0, 3.2);
-  c += haloCol * 0.55 * exp(-dot(fp, fp) * 3.0);
+  c += uHalo * halo;
   float vig = 1.0 - 0.42 * dot(uv * vec2(0.72, 1.0), uv * vec2(0.72, 1.0));
   return c * max(vig, 0.25);
-}
-
-// ---------- 台座と影・集光 ----------
-// 爪とバスケットは石の座標で定義して石と一緒に傾き、カットの輪郭に合わせて
-// 爪の位置が変わる。支柱とベースと床は世界座標に置く。形状はカプセルと
-// 楕円体の解析的交差だけで作り、球面追跡のような重い処理は使わない
-const float GROUND_Y = -1.62;
-float raySphere(vec3 ro, vec3 rd, vec3 c, float r, out vec3 n){
-  vec3 oc = ro - c;
-  float b = dot(oc, rd);
-  float h = b * b - dot(oc, oc) + r * r;
-  if(h < 0.0) return -1.0;
-  float t = -b - sqrt(h);
-  if(t < 0.0) return -1.0;
-  n = (oc + rd * t) / r;
-  return t; }
-float rayCapsule(vec3 ro, vec3 rd, vec3 a, vec3 b, float r, out vec3 n){
-  vec3 ba = b - a;
-  vec3 oa = ro - a;
-  float baba = dot(ba, ba);
-  float bard = dot(ba, rd);
-  float baoa = dot(ba, oa);
-  float a2 = baba - bard * bard;
-  float best = -1.0;
-  if(a2 > 1e-6){
-    float b2 = baba * dot(rd, oa) - baoa * bard;
-    float c2 = baba * dot(oa, oa) - baoa * baoa - r * r * baba;
-    float h = b2 * b2 - a2 * c2;
-    if(h >= 0.0){
-      float t = (-b2 - sqrt(h)) / a2;
-      float y = baoa + t * bard;
-      if(t > 0.0 && y > 0.0 && y < baba){
-        n = (oa + rd * t - ba * (y / baba)) / r;
-        best = t;
-      }
-    }
-  }
-  vec3 nCap;
-  float tCap = raySphere(ro, rd, a, r, nCap);
-  if(tCap > 0.0 && (best < 0.0 || tCap < best)){ best = tCap; n = nCap; }
-  tCap = raySphere(ro, rd, b, r, nCap);
-  if(tCap > 0.0 && (best < 0.0 || tCap < best)){ best = tCap; n = nCap; }
-  return best; }
-float rayEllipsoid(vec3 ro, vec3 rd, vec3 c, vec3 radii, out vec3 n){
-  vec3 oc = (ro - c) / radii;
-  vec3 rds = rd / radii;
-  float A = dot(rds, rds);
-  float B = dot(oc, rds);
-  float h = B * B - A * (dot(oc, oc) - 1.0);
-  if(h < 0.0) return -1.0;
-  float t = (-B - sqrt(h)) / A;
-  if(t < 0.0) return -1.0;
-  vec3 p = ro + rd * t;
-  n = normalize((p - c) / (radii * radii));
-  return t; }
-float gMetalT = 1e9;
-vec3 gMetalN = vec3(0.0, 1.0, 0.0);
-float gMetalKind = 1.0; // 1=金具, 2=暗いベース, 3=ベースの縁
-void considerMetal(float t, vec3 nW, float kind){
-  if(t > 0.0 && t < gMetalT){ gMetalT = t; gMetalN = nW; gMetalKind = kind; } }
-vec3 shadeMetal(vec3 rdW, vec3 nW, float kind){
-  vec3 refl = envCheap(reflect(rdW, nW)) * uTint;
-  float fres = pow(1.0 - max(dot(-rdW, nW), 0.0), 3.0);
-  float key = max(dot(nW, normalize(vec3(-0.42, 0.78, 0.46))), 0.0);
-  if(kind > 1.5 && kind < 2.5){
-    return refl * vec3(0.10, 0.11, 0.14)
-         + vec3(0.034, 0.038, 0.050) * (0.35 + 0.65 * max(nW.y, 0.0)) * uIntScale
-         + fres * vec3(0.05, 0.06, 0.08);
-  }
-  vec3 gold = vec3(1.00, 0.72, 0.38) * (kind > 2.5 ? 0.70 : 1.0);
-  return refl * gold * 1.05
-       + gold * (0.10 + 0.32 * key) * uTint * uIntScale
-       + fres * gold * 0.16 * uTint;
-}
-// 集光模様：リッジノイズの細い筋を2層重ね、石を通った色の光の網にする。
-// 石の向きと個体で模様がずれ、止まっている間は時間でも進まない
-float causticPattern(vec2 q, float t){
-  float a = pow(ridged(vec3(q * 1.55, t)), 5.0);
-  float b = pow(ridged(vec3(q * 3.10 + 7.3, t * 1.3 + 2.0)), 7.0);
-  return a * 0.80 + b * 0.70; }
-vec3 shadeGround(vec3 roW, vec3 rdW, float tGround, vec2 uvA){
-  vec3 p = roW + rdW * tGround;
-  vec3 ground = mix(uBgBottom * 2.8, uBgTop * 0.72,
-                    exp(-length(p.xz - vec2(0.0, -0.30)) * 0.55));
-  vec2 pool = p.xz - vec2(0.0, -0.25);
-  ground += uTint * 0.078 * uIntScale * exp(-dot(pool, pool) * 0.40);
-  vec2 smear = (p.xz - vec2(0.0, 0.05)) * vec2(1.0, 1.7);
-  ground += uHalo * 0.32 * exp(-dot(smear, smear) * 1.35);
-  // 石の影：光源と反対側へ寄った柔らかい楕円。非円形カットでは向きで形が変わる
-  vec2 radii = uShadowRadii * 1.12;
-  radii.x *= 1.0 + uShadowMod * 0.10 * cos(uPose.x * 2.0);
-  radii.y *= 1.0 - uShadowMod * 0.08 * cos(uPose.x * 2.0);
-  vec2 shadowC = vec2(0.80 + 0.10 * sin(uPose.x) + uEnvSway.x * 1.6,
-                      0.02 + 0.05 * cos(uPose.y * 2.0));
-  float dShadow = length((p.xz - shadowC) / radii);
-  float shadow = 1.0 - 0.62 * uShadow * smoothstep(1.18, 0.52, dShadow);
-  // 真珠の球体（uShape=2）は台座が無いので、ベースの影も落とさない
-  if(uShape < 1.5){
-    vec2 dBase = (p.xz - vec2(0.0, -0.36)) / vec2(1.02, 0.72);
-    shadow *= 1.0 - 0.38 * smoothstep(1.12, 0.58, length(dBase));
-  }
-  ground *= shadow;
-  // 集光：影の中に石の色の光の網が落ちる。影で暗くした後に加える
-  vec2 causticC = vec2(0.64 - 0.09 * sin(uPose.x), 0.22);
-  float dCaustic = length((p.xz - causticC) / vec2(1.00, 0.62));
-  float mask = smoothstep(1.25, 0.30, dCaustic);
-  if(mask > 0.01 && uCausticStrength > 0.01){
-    vec2 q = p.xz * 3.0 + vec2(uPose.x * 1.25, uPose.y * 0.85)
-           + uSeedOffset.xz * 1.6;
-    float pat = causticPattern(q, uTime * 0.045 + uPose.x * 0.85);
-    ground += (uCausticTint * pat + vec3(1.0) * pat * pat * 0.30)
-            * mask * uCausticStrength * 0.72;
-  }
-  float fog = 1.0 - exp(-max(tGround - 4.6, 0.0) * 0.34);
-  return mix(ground, background(uvA, rdW), fog);
 }
 
 // ---------- カボション・球体（真珠）と不透明・半透明材質 ----------
@@ -1393,59 +1282,7 @@ void main(){
     else entry = entryHit(ro, rd);
   }
   vec3 col;
-  float tGem = entry.x < 0.0 ? 1e9 : entry.x;
-  float tGround = 1e9;
-  gMetalT = 1e9; gMetalKind = 1.0;
-  if(uPedestal > 0.5){
-    if(rdW.y < -0.0015){
-      float tg = (GROUND_Y - roW.y) / rdW.y;
-      if(tg > 0.0) tGround = tg;
-    }
-    // 爪とバスケット：石の座標で置くので石と一緒に傾き、爪先はクラウンの
-    // 上に掛かって石より手前に出る。包絡球の外と、爪が届かない石の内側の
-    // 画素では評価しない（裏側から見る傾きのときだけ全面で評価する）
-    bool needProngs = uShape < 1.5 && d2 < 1.95
-      && (entry.x < 0.0 || uPose.y < 0.35
-      || uShape > 0.5 || length((ro + rd * entry.x).xz) > 0.80);
-    if(needProngs){
-      for(int i = 0; i < 6; i++){
-        vec4 pr = uProngs[i];
-        if(pr.w < 0.5) continue;
-        vec2 dir = pr.xy;
-        float R = pr.z;
-        vec3 A = vec3(dir.x * (R + 0.075), -0.24, dir.y * (R + 0.075));
-        vec3 B = vec3(dir.x * (R + 0.055), uGirdleY, dir.y * (R + 0.055));
-        vec3 C = vec3(dir.x * (R - uClawIn), uClawY, dir.y * (R - uClawIn));
-        vec3 nn; float tt;
-        tt = rayCapsule(ro, rd, A, B, 0.041, nn);
-        considerMetal(tt, uRot * nn, 1.0);
-        tt = rayCapsule(ro, rd, B, C, 0.038, nn);
-        considerMetal(tt, uRot * nn, 1.0);
-        tt = rayCapsule(ro, rd, A, vec3(0.0, uPivotY, 0.0), 0.029, nn);
-        considerMetal(tt, uRot * nn, 1.0);
-      }
-    }
-    // 支柱はベースから石の支点まで。支点は石の軸上にあるので、
-    // 傾きに合わせて支柱もわずかに倒れる。真珠の球体（uShape=2）は
-    // 爪台座を外し、支柱・ベースも描かず床と影だけを残す
-    if(uShape < 1.5){
-    vec3 pivotW = uRot * vec3(0.0, uPivotY, 0.0);
-    vec3 nn; float tt;
-    tt = rayCapsule(roW, rdW, vec3(0.0, GROUND_Y + 0.04, -0.52), pivotW, 0.047, nn);
-    considerMetal(tt, nn, 1.0);
-    tt = raySphere(roW, rdW, pivotW, 0.090, nn);
-    considerMetal(tt, nn, 1.0);
-    tt = rayEllipsoid(roW, rdW, vec3(0.0, GROUND_Y + 0.10, -0.36),
-                      vec3(0.84, 0.12, 0.57), nn);
-    considerMetal(tt, nn, 2.0);
-    tt = rayEllipsoid(roW, rdW, vec3(0.0, GROUND_Y + 0.035, -0.36),
-                      vec3(0.92, 0.070, 0.64), nn);
-    considerMetal(tt, nn, 3.0);
-    }
-  }
-  if(gMetalT < tGem && gMetalT < tGround){
-    col = shadeMetal(rdW, gMetalN, gMetalKind);
-  } else if(entry.x >= 0.0){
+  if(entry.x >= 0.0){
     if(uCustom > 0.5 && uCustomBaseMaterial > 0.5){
       // カスタム・不透明ベース：形状によらずベースの地色で描き、層を重ねる
       float chord = uShape > 0.5 ? cabChord : 1.10;
@@ -1478,8 +1315,6 @@ void main(){
     col *= uGain; // 吸収で沈む分を持ち上げ、黒潰れを避ける
     float bgAmt = (uCustom > 0.5 ? uCustomBaseMaterial : uMaterial) > 0.5 ? 0.02 : 0.06;
     col += background(vUv * vec2(uAspect, 1.0), rdW) * bgAmt;
-  } else if(tGround < 1e8){
-    col = shadeGround(roW, rdW, tGround, vUv * vec2(uAspect, 1.0));
   } else {
     col = background(vUv * vec2(uAspect, 1.0), rdW);
   }

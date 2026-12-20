@@ -32,14 +32,17 @@ const UNIFORM_NAMES = [
   'uFluor', 'uGain', 'uEdge', 'uDesat', 'uHalo',
   'uInclStrength', 'uScatterGain', 'uScatterTint',
   'uSeedRot', 'uSeedOffset', 'uSeedDensity', 'uSeedIncl', 'uStoneTint',
-  'uPedestal', 'uProngs[0]', 'uGirdleY', 'uClawY', 'uClawIn', 'uPivotY',
-  'uShadowRadii', 'uShadowMod', 'uCausticTint', 'uCausticStrength',
-  'uPose', 'uTime', 'uMaterial', 'uShape',
+  'uMaterial', 'uShape',
   'uCustom', 'uCustomBaseMaterial', 'uCustomEffectsA', 'uCustomEffectsB',
-  'uCustomPattern', 'uCustomTint', 'uCustomTintAmt', 'uCustomHue', 'uEnvTex'
+  'uCustomPattern', 'uCustomTint', 'uCustomTintAmt', 'uCustomHue', 'uEnvTex',
+  'uHyperReal', 'uKickerDir'
 ];
 
-const HOME = { yaw: 0.35, pitch: 1.22, dist: 3.7 };
+const HOME = { yaw: 0.35, pitch: 1.22, roll: 0, dist: 3.7 };
+
+function wrapAngle(a) {
+  return Math.atan2(Math.sin(a), Math.cos(a));
+}
 
 function swayYaw(p) {
   return 0.52 * (Math.sin(p * 0.45)
@@ -125,9 +128,11 @@ export function createEngine(canvas, opts, shaders) {
   const state = {
     yaw: HOME.yaw,
     pitch: HOME.pitch,
+    roll: HOME.roll,
     dist: HOME.dist,
     velYaw: 0,
     velPitch: 0,
+    velRoll: 0,
     playing: options.playing !== undefined ? !!options.playing : (!reduceMotion && !softwareGL),
     speed: numOr(options.speed, numOr(options.sway, 0.55)),
     dispersion: numOr(options.dispersion, numOr(options.fire, 2.6)),
@@ -139,7 +144,7 @@ export function createEngine(canvas, opts, shaders) {
     customStone: buildCustomStone(initialCustom),
     tonemap: options.tonemap === 'neutral' ? 'neutral' : 'agx',
     dragging: false,
-    pedestal: options.pedestal !== undefined ? !!options.pedestal : true,
+    pedestal: false,
     individual: options.individualId ? makeIndividualFromId(options.individualId) : makeIndividual(0)
   };
   if (STONES[state.stone].key === 'custom') {
@@ -523,15 +528,6 @@ export function createEngine(canvas, opts, shaders) {
     gl.uniform1f(U.uShape, cut.shape === 'sphere' ? 2 : cut.shape === 'cabochon' ? 1 : 0);
     gl.uniform4fv(U['uPlanes[0]'], planeDataOf(cut));
     gl.uniform1f(U.uBound2, cut.bound * cut.bound);
-    const prongData = new Float32Array(6 * 4);
-    cut.prongs.forEach((pr, i) => { prongData.set([pr[0], pr[1], pr[2], 1], i * 4); });
-    gl.uniform4fv(U['uProngs[0]'], prongData);
-    gl.uniform1f(U.uGirdleY, cut.girdleY);
-    gl.uniform1f(U.uClawY, cut.clawY);
-    gl.uniform1f(U.uClawIn, cut.clawIn);
-    gl.uniform1f(U.uPivotY, -0.74);
-    gl.uniform2fv(U.uShadowRadii, cut.shadowRadii);
-    gl.uniform1f(U.uShadowMod, cut.shadowMod);
   }
 
   function uploadEnv() {
@@ -560,15 +556,6 @@ export function createEngine(canvas, opts, shaders) {
       halo[1] * envParams.haloTint[1] * 1.18,
       halo[2] * envParams.haloTint[2] * 1.18
     ]);
-    const haloMax = Math.max(halo[0], halo[1], halo[2], 1e-4);
-    gl.uniform3fv(U.uCausticTint, halo.map((v, i) => Math.min(1.2, (0.28 + 0.72 * v / haloMax) * envParams.haloTint[i])));
-    const causticScale = stone.causticScale;
-    gl.uniform1f(
-      U.uCausticStrength,
-      envParams.intensity * (0.30 + 0.55 * envParams.strip)
-        * (0.55 + 0.45 * envParams.shadow)
-        * (causticScale === undefined ? 1.0 : causticScale)
-    );
     const tint = [0, 0, 0];
     for (let i = 0; i < 8; i++) {
       const absAvg = (stone.absAlong[i] + stone.absAcross[i]) * 0.5;
@@ -636,10 +623,9 @@ export function createEngine(canvas, opts, shaders) {
     canvas.height = Math.max(1, Math.round(h * dpr));
     gl.viewport(0, 0, canvas.width, canvas.height);
     ensureBloom(canvas.width, canvas.height);
-    let rTarget = Math.min(0.70, (aspect < 0.8 ? 0.78 : 0.84) * aspect);
-    if (state.pedestal) rTarget *= aspect < 0.8 ? 0.98 : 0.78;
+    let rTarget = Math.min(0.66, (aspect < 0.8 ? 0.76 : 0.78) * aspect);
     tanHalf = (1 / HOME.dist) / rTarget;
-    yOffset = (aspect < 0.8 ? 0.28 : 0.05) + (state.pedestal ? (aspect < 0.8 ? 0.05 : 0.20) : 0);
+    yOffset = aspect < 0.8 ? 0.24 : 0.08;
   }
 
   function applySoftwareScale(isCustom) {
@@ -705,6 +691,7 @@ export function createEngine(canvas, opts, shaders) {
       individualId: state.individual.id,
       yaw: state.yaw,
       pitch: state.pitch,
+      roll: state.roll,
       dist: state.dist,
       renderScale
     };
@@ -718,8 +705,9 @@ export function createEngine(canvas, opts, shaders) {
     dirty = true;
     state.yaw = HOME.yaw;
     state.pitch = HOME.pitch;
+    state.roll = HOME.roll;
     state.dist = HOME.dist;
-    state.velYaw = state.velPitch = 0;
+    state.velYaw = state.velPitch = state.velRoll = 0;
     motionPhase = 0;
   }
 
@@ -754,6 +742,9 @@ export function createEngine(canvas, opts, shaders) {
   let dtAccum = 0;
   let hoverYaw = 0;
   let hoverPitch = 0;
+  let swayBlend = 0;
+  let kickerYaw = state.yaw;
+  let kickerPitch = state.pitch;
 
   function frame(now) {
     if (destroyed) return;
@@ -770,7 +761,10 @@ export function createEngine(canvas, opts, shaders) {
     const hoverTarget = controls.readHoverTarget();
     const hoverMoving = Math.abs(hoverTarget.yaw - hoverYaw) > 0.0005
       || Math.abs(hoverTarget.pitch - hoverPitch) > 0.0005;
-    if (keys.active || hoverMoving) dirty = true;
+    const kickerLagging = state.tonemap !== 'neutral'
+      && (Math.abs(wrapAngle(state.yaw + hoverYaw - kickerYaw)) > 0.002
+          || Math.abs(wrapAngle(state.pitch + hoverPitch - kickerPitch)) > 0.002);
+    if (keys.active || hoverMoving || kickerLagging) dirty = true;
     if (softwareGL && !state.playing && !state.dragging && !envAnim && !dirty) return;
     const drawInterval = softwareGL && precompileProgram ? 450 : 90;
     if (softwareGL && now - lastDrawAt < drawInterval) return;
@@ -815,33 +809,32 @@ export function createEngine(canvas, opts, shaders) {
 
     if (keys.rotating) {
       const fine = keys.shiftHeld ? 0.38 : 1.0;
-      state.yaw += keys.yaw * 1.55 * fine * dt;
-      state.pitch = clamp(state.pitch + keys.pitch * 1.15 * fine * dt, -0.55, 1.42);
-      state.velYaw = state.velPitch = 0;
+      state.yaw = wrapAngle(state.yaw + keys.yaw * 1.55 * fine * dt);
+      state.pitch = wrapAngle(state.pitch + keys.pitch * 1.15 * fine * dt);
+      state.roll = wrapAngle(state.roll + keys.roll * 1.45 * fine * dt);
+      state.velYaw = state.velPitch = state.velRoll = 0;
     }
     if (keys.zoom !== 0) {
       const fineZ = keys.shiftHeld ? 0.45 : 1.0;
       state.dist = clamp(state.dist * Math.exp(keys.zoom * 0.95 * fineZ * dt), 2.9, 5.4);
     }
+    const inertMoving = Math.abs(state.velYaw) > 0.001
+      || Math.abs(state.velPitch) > 0.001
+      || Math.abs(state.velRoll) > 0.001;
     if (state.playing && !state.dragging && !keys.rotating) {
       motionPhase += dt * state.speed * 2.0;
     }
-    if (!state.dragging && !keys.rotating) {
-      if (Math.abs(state.velYaw) > 0.001 || Math.abs(state.velPitch) > 0.001) {
-        state.yaw += state.velYaw * dt;
-        state.pitch = clamp(state.pitch + state.velPitch * dt, -0.55, 1.42);
-        const decay = Math.exp(-dt * 2.2);
-        state.velYaw *= decay;
-        state.velPitch *= decay;
-      } else if (state.playing && state.speed > 0.01) {
-        const targetYaw = HOME.yaw + swayYaw(motionPhase);
-        const targetPitch = clamp(HOME.pitch + swayPitch(motionPhase), 0.80, 1.42);
-        const dyaw = Math.atan2(Math.sin(targetYaw - state.yaw), Math.cos(targetYaw - state.yaw));
-        const ease = 1 - Math.exp(-dt * (0.55 + state.speed * 0.55));
-        state.yaw += dyaw * ease;
-        state.pitch += (targetPitch - state.pitch) * ease;
-      }
+    if (!state.dragging && !keys.rotating && inertMoving) {
+      state.yaw = wrapAngle(state.yaw + state.velYaw * dt);
+      state.pitch = wrapAngle(state.pitch + state.velPitch * dt);
+      state.roll = wrapAngle(state.roll + state.velRoll * dt);
+      const decay = Math.exp(-dt * 2.2);
+      state.velYaw *= decay;
+      state.velPitch *= decay;
+      state.velRoll *= decay;
     }
+    const swayTarget = (state.playing && !state.dragging && !keys.rotating && !inertMoving && state.speed > 0.01) ? 1 : 0;
+    swayBlend += (swayTarget - swayBlend) * (1 - Math.exp(-dt * 3.0));
     if (state.playing) envTime += dt;
 
     // マウスホバー時の微細チルトを表示回転だけに滑らかに反映（基準角度は汚さない）
@@ -862,14 +855,34 @@ export function createEngine(canvas, opts, shaders) {
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.enableVertexAttribArray(aPos);
     gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
-    const dispYaw = state.yaw + hoverYaw;
-    const dispPitch = clamp(state.pitch + hoverPitch, -0.55, 1.42);
+    const swayAmp = swayBlend * Math.min(state.speed, 1.4) * 0.65;
+    const dispYaw = state.yaw + hoverYaw + swayYaw(motionPhase) * swayAmp;
+    const dispPitch = state.pitch + hoverPitch + swayPitch(motionPhase) * swayAmp;
+    const dispRoll = state.roll;
+    // カメラ追従キッカーライト：石の回転にわずかに遅れて寄り、
+    // 固定ハイライト感を避けつつどの角度でも数か所から閃光を保証する
+    const kickerEase = 1 - Math.exp(-dt * 2.4);
+    const dKYaw = wrapAngle(dispYaw - kickerYaw);
+    const dKPitch = wrapAngle(dispPitch - kickerPitch);
+    kickerYaw = wrapAngle(kickerYaw + dKYaw * kickerEase);
+    kickerPitch = wrapAngle(kickerPitch + dKPitch * kickerEase);
+    const kYawOff = dKYaw * 0.45 + 0.34;
+    const kPitchOff = dKPitch * 0.35 + 0.56;
+    const kcp = Math.cos(kPitchOff);
+    const kx = kcp * Math.sin(kYawOff);
+    const ky = Math.sin(kPitchOff);
+    const kz = kcp * Math.cos(kYawOff);
+    const kLen = Math.hypot(kx, ky, kz) || 1;
+    const isNeutralMode = state.tonemap === 'neutral';
+
+    // R = Rz(roll) * Rx(pitch) * Ry(yaw)（列優先）
     const cy = Math.cos(dispYaw), sy = Math.sin(dispYaw);
     const cx = Math.cos(dispPitch), sx = Math.sin(dispPitch);
+    const cr = Math.cos(dispRoll), sr = Math.sin(dispRoll);
     gl.uniformMatrix3fv(U.uRot, false, new Float32Array([
-      cy, sx * sy, -cx * sy,
-      0, cx, sx,
-      sy, -sx * cy, cx * cy
+      cr * cy - sr * sx * sy, sr * cy + cr * sx * sy, -cx * sy,
+      -sr * cx,               cr * cx,                 sx,
+      cr * sy + sr * sx * cy, sr * sy - cr * sx * cy,  cx * cy
     ]));
     gl.uniform1f(U.uAspect, aspect);
     gl.uniform1f(U.uTanHalf, tanHalf);
@@ -881,9 +894,8 @@ export function createEngine(canvas, opts, shaders) {
     gl.uniform3fv(U.uSeedOffset, state.individual.offset);
     gl.uniform1f(U.uSeedDensity, state.individual.density);
     gl.uniform1f(U.uSeedIncl, state.individual.inclScale);
-    gl.uniform1f(U.uPedestal, state.pedestal ? 1 : 0);
-    gl.uniform2f(U.uPose, dispYaw, dispPitch);
-    gl.uniform1f(U.uTime, envTime);
+    gl.uniform1f(U.uHyperReal, isNeutralMode ? 0.0 : 1.0);
+    gl.uniform3f(U.uKickerDir, kx / kLen, ky / kLen, kz / kLen);
     envMap.bind(U.uEnvTex);
     uploadEnv();
 
@@ -1020,12 +1032,9 @@ export function createEngine(canvas, opts, shaders) {
       return state.inclusion;
     },
     setSway(v) { state.speed = numOr(v, state.speed); return state.speed; },
-    setPedestal(on) {
-      dirty = true;
-      state.pedestal = !!on;
-      holdAdaptation(500);
-      resize();
-      return state.pedestal;
+    setPedestal() {
+      // 台座・影は削除済み（互換性のための no-op）
+      return false;
     },
     setPlaying(on) { dirty = true; state.playing = !!on; return state.playing; },
     togglePlaying() { dirty = true; state.playing = !state.playing; return state.playing; },
@@ -1033,10 +1042,11 @@ export function createEngine(canvas, opts, shaders) {
     setView(view) {
       if (!view) return getState();
       dirty = true;
-      if (view.yaw !== undefined) state.yaw = numOr(view.yaw, state.yaw);
-      if (view.pitch !== undefined) state.pitch = clamp(numOr(view.pitch, state.pitch), -0.55, 1.42);
+      if (view.yaw !== undefined) state.yaw = wrapAngle(numOr(view.yaw, state.yaw));
+      if (view.pitch !== undefined) state.pitch = wrapAngle(numOr(view.pitch, state.pitch));
+      if (view.roll !== undefined) state.roll = wrapAngle(numOr(view.roll, state.roll));
       if (view.dist !== undefined) state.dist = clamp(numOr(view.dist, state.dist), 2.9, 5.4);
-      state.velYaw = state.velPitch = 0;
+      state.velYaw = state.velPitch = state.velRoll = 0;
       return getState();
     },
     newIndividual() {
