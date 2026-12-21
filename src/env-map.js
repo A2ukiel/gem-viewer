@@ -32,7 +32,8 @@ export function createEnvMap(gl, buf, compile, postVertSrc, envFragSrc, opts = {
       uBase: gl.getUniformLocation(program, 'uBase'),
       uStrip: gl.getUniformLocation(program, 'uStrip'),
       uSoft: gl.getUniformLocation(program, 'uSoft'),
-      uShadow: gl.getUniformLocation(program, 'uShadow')
+      uShadow: gl.getUniformLocation(program, 'uShadow'),
+      uEnvScene: gl.getUniformLocation(program, 'uEnvScene')
     };
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, texture);
@@ -57,10 +58,12 @@ export function createEnvMap(gl, buf, compile, postVertSrc, envFragSrc, opts = {
 
   function bakeIfNeeded(envParams, canvasWidth, canvasHeight) {
     if (!ok) return;
+    const scene = envParams.bgMode || 0;
     const sig = envParams.base.map((v) => v.toFixed(4)).join(',')
       + '|' + envParams.strip.toFixed(4)
       + '|' + envParams.soft.toFixed(4)
-      + '|' + envParams.shadow.toFixed(4);
+      + '|' + envParams.shadow.toFixed(4)
+      + '|' + scene;
     if (sig === lastSig) return;
     lastSig = sig;
     gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
@@ -73,6 +76,7 @@ export function createEnvMap(gl, buf, compile, postVertSrc, envFragSrc, opts = {
     gl.uniform1f(uniforms.uStrip, envParams.strip);
     gl.uniform1f(uniforms.uSoft, envParams.soft);
     gl.uniform1f(uniforms.uShadow, envParams.shadow);
+    gl.uniform1f(uniforms.uEnvScene, scene);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, canvasWidth, canvasHeight);

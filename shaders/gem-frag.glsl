@@ -57,6 +57,8 @@ uniform float uCustomHue;
 uniform sampler2D uEnvTex;
 uniform float uInclType;
 uniform float uBgMode;
+uniform vec4 uSpotDir[4];
+uniform vec4 uSpotCol[4];
 uniform float uMaxBounces;
 uniform float uHighDisp;
 uniform float uHyperReal;
@@ -109,10 +111,10 @@ vec3 pointSpot(vec3 d, vec3 dir, float halfRad, vec3 col, float inten){
   return col * ((core * norm + halo) * inten * uSparkle);
 }
 vec3 samplePointLights(vec3 d){
-  return pointSpot(d, vec3(0.1200, 0.9398, 0.3199), 0.020, vec3(1.00, 1.00, 1.00), 26.0)
-       + pointSpot(d, vec3(-0.5498, 0.7796, 0.2999), 0.017, vec3(0.96, 0.98, 1.00), 21.0)
-       + pointSpot(d, vec3(0.6259, 0.7269, -0.2827), 0.017, vec3(1.00, 0.99, 0.96), 21.0)
-       + pointSpot(d, vec3(0.0502, 0.5517, -0.8325), 0.019, vec3(1.00, 1.00, 1.00), 19.0);
+  return pointSpot(d, uSpotDir[0].xyz, uSpotDir[0].w, uSpotCol[0].rgb, uSpotCol[0].w)
+       + pointSpot(d, uSpotDir[1].xyz, uSpotDir[1].w, uSpotCol[1].rgb, uSpotCol[1].w)
+       + pointSpot(d, uSpotDir[2].xyz, uSpotDir[2].w, uSpotCol[2].rgb, uSpotCol[2].w)
+       + pointSpot(d, uSpotDir[3].xyz, uSpotDir[3].w, uSpotCol[3].rgb, uSpotCol[3].w);
 }
 // カメラ追従の観察者頭影（半頂角約 15° のソフトコーン）
 float headFactor(vec3 dWorld){
@@ -697,30 +699,108 @@ vec3 background(vec2 uv, vec3 rd){
   float dist2 = dot(dUv, dUv);
   vec3 c = mix(uBgBottom, uBgTop, smoothstep(-0.95, 0.95, uv.y));
   if(uBgMode > 0.5 && uBgMode < 1.5){
-    // 黒ベルベット：微細なビロード粒子と中央スポット
-    float grain = vnoise(vec3(uv * 28.0, 1.3)) * 0.5 + vnoise(vec3(uv * 62.0, 4.7)) * 0.5;
-    c *= 0.82 + 0.36 * grain;
-    c += vec3(0.018, 0.016, 0.022) * exp(-dist2 * 1.9);
+    // 1: 理想空間（漆黒〜深藍ドーム＋床面のわずかな光輪＆石色の反射）
+    float h = smoothstep(-0.22, 0.16, rd.y);
+    vec3 sky = mix(vec3(0.016, 0.026, 0.068), vec3(0.004, 0.007, 0.018), smoothstep(0.0, 0.85, max(rd.y, 0.0)));
+    vec3 floorCol = vec3(0.006, 0.010, 0.024);
+    if(rd.y < -0.02){
+      float t = -1.05 / rd.y;
+      vec2 p = vec2(rd.x * t, rd.z * t + uDist);
+      float r = length(p);
+      float ring1 = exp(-abs(r - 1.15) * 9.0) * 0.18;
+      float ring2 = exp(-abs(r - 2.15) * 6.0) * 0.07;
+      float fade = exp(-r * 0.28);
+      floorCol += (vec3(0.16, 0.24, 0.42) + uStoneTint * 0.18) * (ring1 + ring2) * fade;
+      // 中心の淡い石色コースティクス反射
+      floorCol += uStoneTint * exp(-r * r * 1.4) * 0.08;
+    }
+    c = mix(floorCol, sky, h);
+    c += uHalo * exp(-dist2 * 2.3) * 0.72;
+    float vigI = 1.0 - 0.36 * dot(uv * vec2(0.72, 1.0), uv * vec2(0.72, 1.0));
+    return c * max(vigI, 0.28);
   } else if(uBgMode > 1.5 && uBgMode < 2.5){
-    // ギャラリー：柔らかな白〜淡灰のスタジオグラデーション（ビネットは控えめ）
-    c += vec3(0.06, 0.06, 0.065) * exp(-dist2 * 1.35);
-    c += uHalo * exp(-dist2 * 2.4);
-    float vigG = 1.0 - 0.14 * dot(uv * vec2(0.72, 1.0), uv * vec2(0.72, 1.0));
-    return c * max(vigG, 0.72);
+    // 2: 作業所（暗い工房背景＋暖色デスクランプのボケ＋手前の木製作業台と落ち影）
+    float horizon = -0.11;
+    float isWall = smoothstep(horizon - 0.035, horizon + 0.045, rd.y);
+    // 奥の工房壁（左に冷たい窓ボケ、右上に暖色ランプの照り返し）
+    vec3 wall = mix(vec3(0.045, 0.036, 0.030), vec3(0.022, 0.018, 0.016), smoothstep(horizon, 0.65, rd.y));
+    float winBokeh = exp(-dot(uv - vec2(-0.78, 0.34), uv - vec2(-0.78, 0.34)) * 3.8);
+    float lampGlow = exp(-dot(uv - vec2(0.42, 0.56), uv - vec2(0.42, 0.56)) * 2.6);
+    wall += vec3(0.055, 0.078, 0.115) * winBokeh;
+    wall += vec3(0.18, 0.11, 0.055) * lampGlow;
+    // 手前の木製作業台
+    vec3 bench = vec3(0.072, 0.046, 0.029);
+    if(rd.y < horizon + 0.04){
+      float t = min(-1.05 / min(rd.y - horizon + 0.11, -0.02), 18.0);
+      vec2 p = vec2(rd.x * t, rd.z * t + uDist);
+      float grain = fbm(vec3(p.x * 1.4, p.y * 0.28, 2.4));
+      float fine = vnoise(vec3(p.x * 7.5, p.y * 0.9, 5.1));
+      bench *= 0.72 + 0.45 * grain + 0.16 * fine;
+      // デスクランプの暖色池光と、石の真下〜左下への落ち影
+      float pool = exp(-dot(p - vec2(0.25, 0.0), p - vec2(0.25, 0.0)) * 0.20);
+      bench += vec3(0.14, 0.09, 0.048) * pool;
+      float sh = exp(-dot(p - vec2(-0.42, -0.15), p - vec2(-0.42, -0.15)) * 1.05);
+      bench *= 1.0 - 0.52 * sh;
+      bench += uStoneTint * exp(-dot(p - vec2(-0.22, -0.08), p - vec2(-0.22, -0.08)) * 1.8) * 0.06;
+    }
+    c = mix(bench, wall, isWall);
+    c += uHalo * exp(-dist2 * 2.7) * 0.55;
+    float vigA = 1.0 - 0.44 * dot(uv * vec2(0.72, 1.0), uv * vec2(0.72, 1.0));
+    return c * max(vigA, 0.26);
   } else if(uBgMode > 2.5 && uBgMode < 3.5){
-    // 深紺ナイト：柔らかな星雲グラデーション
-    float neb = fbm(vec3(uv * 1.55 + vec2(1.2, 0.4), 2.1));
-    c += mix(vec3(0.015, 0.04, 0.12), vec3(0.06, 0.03, 0.11), neb)
-       * smoothstep(0.32, 0.86, neb) * exp(-dist2 * 0.42);
-  } else if(uBgMode > 3.5){
-    // 大理石：ダークスレート調の穏やかな脈模様
-    float w1 = fbm(vec3(uv * 1.9 + vec2(0.7, -0.3), 1.0));
-    float w2 = fbm(vec3(uv * 3.8 + vec2(w1 * 1.6, 2.4), 3.1));
-    float vein = pow(1.0 - abs(sin((uv.x * 2.4 + uv.y * 1.5 + w1 * 2.6 + w2 * 0.9) * 2.1)), 9.0);
-    c = mix(c * 0.86, c * 1.24 + vec3(0.04, 0.042, 0.048), vein * 0.65);
-    c *= 0.90 + 0.18 * w2;
+    // 3: ギャラリー（明るい美術館の展示壁＋淡い展示台＋天井スポット光錐）
+    float horizon = -0.14;
+    float isWall = smoothstep(horizon - 0.05, horizon + 0.05, rd.y);
+    vec3 wall = mix(vec3(0.64, 0.66, 0.70), vec3(0.79, 0.80, 0.83), smoothstep(horizon, 0.65, rd.y));
+    float spot = exp(-uv.x * uv.x * 2.2) * smoothstep(-0.2, 0.75, uv.y + 0.2);
+    wall += vec3(0.08, 0.08, 0.085) * spot;
+    vec3 plinth = vec3(0.56, 0.58, 0.62);
+    if(rd.y < horizon + 0.05){
+      float t = min(-1.12 / min(rd.y, -0.04), 16.0);
+      vec2 p = vec2(rd.x * t, rd.z * t + uDist);
+      float sh = exp(-dot(p, p) * 0.85);
+      plinth *= 1.0 - 0.22 * sh;
+      plinth += uStoneTint * exp(-dot(p - vec2(0.0, 0.15), p - vec2(0.0, 0.15)) * 1.4) * 0.05;
+    }
+    c = mix(plinth, wall, isWall);
+    c += uHalo * exp(-dist2 * 2.4);
+    float vigG = 1.0 - 0.16 * dot(uv * vec2(0.72, 1.0), uv * vec2(0.72, 1.0));
+    return c * max(vigG, 0.72);
+  } else if(uBgMode > 3.5 && uBgMode < 4.5){
+    // 4: ベルベット（宝飾店の深黒ビロードトレイ＋繊細なパイル＋斜めショーケース光）
+    float grain = vnoise(vec3(uv * 30.0, 1.3)) * 0.5 + vnoise(vec3(uv * 68.0, 4.7)) * 0.5;
+    c *= 0.78 + 0.42 * grain;
+    float pool = exp(-dot(uv - vec2(0.08, -0.02), uv - vec2(0.08, -0.02)) * 1.55);
+    c += vec3(0.022, 0.018, 0.032) * pool;
+    // 微弱な石の映り込み（ベルベット上のコースティクス気配）
+    c += uStoneTint * exp(-dot(uv - vec2(0.0, -0.34), uv - vec2(0.0, -0.34)) * 7.5) * 0.045;
+  } else if(uBgMode > 4.5){
+    // 5: 机の上（窓辺の昼下がりデスク：明るい石材天板＋右の窓光＋斜めの柔らかな陰影）
+    float horizon = -0.10;
+    float isWall = smoothstep(horizon - 0.045, horizon + 0.045, rd.y);
+    // 奥の窓辺（右側が明るく自然な光、左側が落ち着いた室内壁）
+    vec3 wall = mix(vec3(0.42, 0.44, 0.47), vec3(0.74, 0.77, 0.80), smoothstep(-0.65, 0.85, uv.x));
+    float winBright = smoothstep(-0.15, 0.55, uv.x) * smoothstep(-0.20, 0.25, uv.y);
+    wall += vec3(0.18, 0.17, 0.14) * winBright;
+    // 手前の明るい大理石・石材風デスク
+    vec3 desk = vec3(0.58, 0.53, 0.47);
+    if(rd.y < horizon + 0.05){
+      float t = min(-1.08 / min(rd.y, -0.03), 18.0);
+      vec2 p = vec2(rd.x * t, rd.z * t + uDist);
+      float w1 = fbm(vec3(p * 0.55 + vec2(0.7, -0.3), 1.0));
+      float vein = pow(1.0 - abs(sin((p.x * 1.1 + p.y * 0.7 + w1 * 2.4) * 1.9)), 8.0);
+      desk = mix(desk * 0.90, desk * 1.12 + vec3(0.05, 0.05, 0.045), vein * 0.48);
+      // 右の窓からの斜め陰影（左へ伸びる柔らかな落ち影＋石の色の透過光）
+      float sh = exp(-dot(p - vec2(-0.55, -0.08), p - vec2(-0.55, -0.08)) * 0.65);
+      desk *= 1.0 - 0.32 * sh;
+      desk += uStoneTint * exp(-dot(p - vec2(-0.48, -0.05), p - vec2(-0.48, -0.05)) * 1.35) * 0.12;
+    }
+    c = mix(desk, wall, isWall);
+    c += uHalo * exp(-dist2 * 2.5) * 0.35;
+    float vigD = 1.0 - 0.22 * dot(uv * vec2(0.72, 1.0), uv * vec2(0.72, 1.0));
+    return c * max(vigD, 0.62);
   }
-  // 石の背後の柔らかい光の輪
+  // 0: スタジオ — 石の背後の柔らかい光の輪
   c += uHalo * exp(-dist2 * 2.6);
   float vig = 1.0 - 0.42 * dot(uv * vec2(0.72, 1.0), uv * vec2(0.72, 1.0));
   return c * max(vig, 0.25);

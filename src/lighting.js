@@ -63,24 +63,77 @@ function lerpParams(a, b, t) {
   return out;
 }
 
-/* 背景プリセット。mode はシェーダーの background() 演出番号。
-   studio は照明プリセットの bgTop / bgBottom に連動し、
-   他は独自の背景色と環境光の軽連動（envBoost / bgEnvMix）を持つ。 */
+/* 環境シチュエーションプリセット。
+   mode は env.frag.glsl の光源配置および gem-frag.glsl の空間背景番号。
+   defaultLighting は切替時に連動させる推奨照明（分光分布）。後からユーザーが変更可能。
+   spots は解析点光源4灯 [dx, dy, dz, halfRad, r, g, b, intensity]（uniform 配列で
+   gem-frag.glsl へ渡すため、環境を増やしても光学シェーダのコンパイル時間は増えない）。
+   studio = 撮影テント / ideal = 理想空間 / atelier = 作業所
+   gallery = ギャラリー / velvet = ベルベット / desk = 机の上 */
+function normSpot(dx, dy, dz, halfRad, r, g, b, inten) {
+  var len = Math.hypot(dx, dy, dz) || 1;
+  return { dir: [dx / len, dy / len, dz / len, halfRad], col: [r, g, b, inten] };
+}
 var BACKGROUNDS = [
   { key: 'studio', label: 'スタジオ', mode: 0, darkText: false,
-    bgTop: null, bgBottom: null, haloScale: 1.0, envBaseAdd: [0, 0, 0] },
-  { key: 'velvet', label: 'ベルベット', mode: 1, darkText: false,
-    bgTop: [0.020, 0.018, 0.028], bgBottom: [0.005, 0.005, 0.009],
-    haloScale: 0.55, envBaseAdd: [-0.006, -0.006, -0.008] },
-  { key: 'gallery', label: 'ギャラリー', mode: 2, darkText: true,
-    bgTop: [0.68, 0.70, 0.74], bgBottom: [0.46, 0.49, 0.54],
-    haloScale: 0.18, envBaseAdd: [0.10, 0.105, 0.115] },
-  { key: 'midnight', label: '深紺', mode: 3, darkText: false,
-    bgTop: [0.032, 0.068, 0.165], bgBottom: [0.007, 0.012, 0.038],
-    haloScale: 1.10, envBaseAdd: [0.0, 0.008, 0.024] },
-  { key: 'marble', label: '大理石', mode: 4, darkText: false,
-    bgTop: [0.13, 0.135, 0.15], bgBottom: [0.055, 0.058, 0.068],
-    haloScale: 0.42, envBaseAdd: [0.016, 0.016, 0.020] }
+    defaultLighting: 'spot',
+    bgTop: null, bgBottom: null, haloScale: 1.0, envBaseAdd: [0, 0, 0],
+    spots: [
+      normSpot(0.1200, 0.9398, 0.3199, 0.020, 1.00, 1.00, 1.00, 26.0),
+      normSpot(-0.5498, 0.7796, 0.2999, 0.017, 0.96, 0.98, 1.00, 21.0),
+      normSpot(0.6259, 0.7269, -0.2827, 0.017, 1.00, 0.99, 0.96, 21.0),
+      normSpot(0.0502, 0.5517, -0.8325, 0.019, 1.00, 1.00, 1.00, 19.0)
+    ] },
+  { key: 'ideal', label: '理想空間', mode: 1, darkText: false,
+    defaultLighting: 'spot',
+    bgTop: [0.022, 0.036, 0.088], bgBottom: [0.005, 0.008, 0.020],
+    haloScale: 1.15, envBaseAdd: [-0.010, -0.010, -0.006],
+    spots: [
+      normSpot(0.0000, 0.9063, 0.4226, 0.015, 1.00, 1.00, 1.00, 34.0),
+      normSpot(-0.6634, 0.6428, 0.3830, 0.014, 0.94, 0.97, 1.00, 28.0),
+      normSpot(0.6634, 0.6428, 0.3830, 0.014, 1.00, 0.98, 0.95, 28.0),
+      normSpot(0.0000, 0.5736, -0.8192, 0.016, 0.96, 0.98, 1.00, 26.0)
+    ] },
+  { key: 'atelier', label: '作業所', mode: 2, darkText: false,
+    defaultLighting: 'spot',
+    bgTop: [0.092, 0.072, 0.056], bgBottom: [0.034, 0.024, 0.018],
+    haloScale: 0.45, envBaseAdd: [0.008, 0.002, -0.008],
+    spots: [
+      normSpot(0.46, 0.80, 0.38, 0.018, 1.00, 0.84, 0.60, 30.0),
+      normSpot(0.32, 0.72, 0.62, 0.022, 1.00, 0.88, 0.68, 18.0),
+      normSpot(-0.74, 0.46, 0.49, 0.020, 0.86, 0.94, 1.00, 19.0),
+      normSpot(-0.18, 0.40, -0.90, 0.020, 1.00, 0.86, 0.68, 12.0)
+    ] },
+  { key: 'gallery', label: 'ギャラリー', mode: 3, darkText: true,
+    defaultLighting: 'daylight',
+    bgTop: [0.76, 0.77, 0.80], bgBottom: [0.54, 0.56, 0.60],
+    haloScale: 0.16, envBaseAdd: [0.095, 0.098, 0.105],
+    spots: [
+      normSpot(-0.32, 0.90, 0.30, 0.026, 1.00, 0.99, 0.98, 18.0),
+      normSpot(0.32, 0.90, 0.30, 0.026, 1.00, 0.99, 0.98, 18.0),
+      normSpot(-0.52, 0.68, -0.52, 0.026, 0.97, 0.99, 1.00, 14.0),
+      normSpot(0.52, 0.68, -0.52, 0.026, 1.00, 0.98, 0.96, 14.0)
+    ] },
+  { key: 'velvet', label: 'ベルベット', mode: 4, darkText: false,
+    defaultLighting: 'spot',
+    bgTop: [0.020, 0.016, 0.028], bgBottom: [0.004, 0.004, 0.009],
+    haloScale: 0.65, envBaseAdd: [-0.008, -0.008, -0.008],
+    spots: [
+      normSpot(-0.36, 0.86, 0.36, 0.015, 1.00, 1.00, 1.00, 32.0),
+      normSpot(0.08, 0.91, 0.41, 0.016, 0.98, 0.99, 1.00, 28.0),
+      normSpot(0.46, 0.82, -0.34, 0.015, 1.00, 0.98, 0.95, 26.0),
+      normSpot(-0.42, 0.72, -0.55, 0.017, 0.95, 0.97, 1.00, 22.0)
+    ] },
+  { key: 'desk', label: '机の上', mode: 5, darkText: true,
+    defaultLighting: 'daylight',
+    bgTop: [0.70, 0.75, 0.80], bgBottom: [0.46, 0.41, 0.35],
+    haloScale: 0.20, envBaseAdd: [0.048, 0.044, 0.036],
+    spots: [
+      normSpot(0.72, 0.50, 0.48, 0.024, 1.00, 0.97, 0.92, 24.0),
+      normSpot(0.56, 0.74, 0.38, 0.022, 1.00, 0.98, 0.94, 20.0),
+      normSpot(-0.50, 0.62, -0.60, 0.026, 0.88, 0.94, 1.00, 12.0),
+      normSpot(0.18, 0.86, -0.47, 0.024, 0.98, 0.98, 1.00, 14.0)
+    ] }
 ];
 
 export {

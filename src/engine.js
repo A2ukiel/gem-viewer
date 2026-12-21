@@ -3,10 +3,10 @@
  * 各石種パラメータ・カット・照明・シェーダー・環境マップ・操作は
  * それぞれ独立したモジュールから受け取る。
  */
-import { CUTS, planeDataOf } from './cuts.js?v=20261221-v16';
-import { STONES, MATERIAL_TYPES, MATERIAL_CODE } from './stones.js?v=20261221-v16';
-import { INCLUSION_RECIPES, TRANSPARENT_UNIFIED_INDEX, TRANSPARENT_UNIFIED_RECIPE } from './inclusions.js?v=20261221-v16';
-import { SPECTRAL_RGB, PRESETS, BACKGROUNDS, cloneParams, lerpParams } from './lighting.js?v=20261221-v16';
+import { CUTS, planeDataOf } from './cuts.js?v=20261221-v17';
+import { STONES, MATERIAL_TYPES, MATERIAL_CODE } from './stones.js?v=20261221-v17';
+import { INCLUSION_RECIPES, TRANSPARENT_UNIFIED_INDEX, TRANSPARENT_UNIFIED_RECIPE } from './inclusions.js?v=20261221-v17';
+import { SPECTRAL_RGB, PRESETS, BACKGROUNDS, cloneParams, lerpParams } from './lighting.js?v=20261221-v17';
 import {
   CUSTOM_EFFECTS,
   CUSTOM_PATTERNS,
@@ -16,12 +16,12 @@ import {
   normalizeCustom,
   copyCustomConfig,
   buildCustomStone
-} from './custom.js?v=20261221-v16';
-import { makeIndividual, makeIndividualFromId } from './individual.js?v=20261221-v16';
-import { clamp, numOr, findIndex } from './utils.js?v=20261221-v16';
-import { buildGemFragmentSource } from './shader-loader.js?v=20261221-v16';
-import { createEnvMap } from './env-map.js?v=20261221-v16';
-import { attachControls } from './controls.js?v=20261221-v16';
+} from './custom.js?v=20261221-v17';
+import { makeIndividual, makeIndividualFromId } from './individual.js?v=20261221-v17';
+import { clamp, numOr, findIndex } from './utils.js?v=20261221-v17';
+import { buildGemFragmentSource } from './shader-loader.js?v=20261221-v17';
+import { createEnvMap } from './env-map.js?v=20261221-v17';
+import { attachControls } from './controls.js?v=20261221-v17';
 
 const UNIFORM_NAMES = [
   'uPlanes[0]', 'uRot', 'uAspect', 'uTanHalf', 'uYOffset', 'uDist', 'uDispersion',
@@ -35,7 +35,7 @@ const UNIFORM_NAMES = [
   'uMaterial', 'uShape',
   'uCustom', 'uCustomBaseMaterial', 'uCustomEffectsA', 'uCustomEffectsB',
   'uCustomPattern', 'uCustomTint', 'uCustomTintAmt', 'uCustomHue', 'uEnvTex',
-  'uHyperReal', 'uKickerDir', 'uInclType', 'uBgMode', 'uMaxBounces', 'uHighDisp', 'uPlaneCount',
+  'uHyperReal', 'uKickerDir', 'uInclType', 'uBgMode', 'uSpotDir[0]', 'uSpotCol[0]', 'uMaxBounces', 'uHighDisp', 'uPlaneCount',
   'uTime', 'uCoreStrength', 'uCoreColor', 'uRoughness'
 ];
 
@@ -596,6 +596,8 @@ export function createEngine(canvas, opts, shaders) {
   const envSpecA = new Float32Array(4);
   const envSpecB = new Float32Array(4);
   const envHalo = new Float32Array(3);
+  const envSpotDir = new Float32Array(16);
+  const envSpotCol = new Float32Array(16);
   const stoneTintCache = { stone: null, spectrum: null, density: -1, out: new Float32Array(3) };
 
   function uploadEnv(stoneOpt) {
@@ -621,6 +623,18 @@ export function createEngine(canvas, opts, shaders) {
     gl.uniform3fv(U.uBgTop, ep.bgTop);
     gl.uniform3fv(U.uBgBottom, ep.bgBottom);
     gl.uniform1f(U.uBgMode, ep.bgMode);
+    const bgDef = BACKGROUNDS[state.background] || BACKGROUNDS[0];
+    const spots = bgDef.spots;
+    if (spots && U['uSpotDir[0]'] && U['uSpotCol[0]']) {
+      for (let i = 0; i < 4; i++) {
+        const s = spots[i];
+        const o = i * 4;
+        envSpotDir[o] = s.dir[0]; envSpotDir[o + 1] = s.dir[1]; envSpotDir[o + 2] = s.dir[2]; envSpotDir[o + 3] = s.dir[3];
+        envSpotCol[o] = s.col[0]; envSpotCol[o + 1] = s.col[1]; envSpotCol[o + 2] = s.col[2]; envSpotCol[o + 3] = s.col[3];
+      }
+      gl.uniform4fv(U['uSpotDir[0]'], envSpotDir);
+      gl.uniform4fv(U['uSpotCol[0]'], envSpotCol);
+    }
     const stone = stoneOpt || effectiveStone();
     const halo = stone.halo;
     envHalo[0] = halo[0] * ep.haloTint[0] * 1.18 * ep.haloScale;
