@@ -1,7 +1,7 @@
 /*
  * 石種パラメータ表・材質タイプ定義
  */
-import { INCLUSION_RECIPES } from './inclusions.js?v=20261220-v13';
+import { INCLUSION_RECIPES } from './inclusions.js?v=20261221-v14';
 
 /* ================= 4. 石種パラメータ表 ================= */
 /* 石種パラメータ表。absAlong / absAcross は425〜695nmの8波長における吸収係数で、

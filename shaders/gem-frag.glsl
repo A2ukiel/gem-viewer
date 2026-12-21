@@ -1099,112 +1099,177 @@ vec3 shadePolished(vec3 ro, vec3 rd, vec3 rdW, vec4 entry, float chord, mat3 inv
 #endif
 #if defined(SHADE_2)
   else if(mat < 2.5){
-    // クリソベリル・キャッツアイ：蜂蜜色〜黄緑の地に、繊維（短軸方向に
-    // 平行な針状内包物）に直交する一本の光の帯。帯の位置は主光源と視線の
-    // 二等分方向で決まるので、石の揺れでも光の移動でも帯が横へ移る
+    // クリソベリル・キャッツアイ：単一結晶接線（短軸x）への超異方性反射＋
+    // ミルク＆ハニー半球散乱（光源側が乳白、反対側が濃い蜂蜜色）
     float zone = fbm(q * 1.5 + 8.2);
-    vec3 honey = mix(vec3(0.50, 0.37, 0.10), vec3(0.66, 0.52, 0.16), zone);
-    honey = mix(honey, vec3(0.42, 0.48, 0.14),
-                smoothstep(0.55, 0.85, fbm(q * 1.1 + 2.9)) * 0.55);
+    vec3 honey = mix(vec3(0.46, 0.33, 0.09), vec3(0.66, 0.50, 0.15), zone);
+    honey = mix(honey, vec3(0.40, 0.46, 0.13),
+                smoothstep(0.55, 0.85, fbm(q * 1.1 + 2.9)) * 0.52);
     float depth = clamp(chord / 1.25, 0.0, 1.0);
-    honey *= mix(1.12, 0.82, depth) * (1.06 - 0.10 * uSeedDensity);
-    // 繊維の細い筋（繊維方向＝短軸xに沿って伸び、z方向に繰り返す）
-    float fiber = sin(p.z * 78.0 + (fbm(q * 2.2) - 0.5) * 6.0
-                      + uSeedOffset.z * 20.0);
-    honey *= 1.0 + 0.030 * fiber * clamp(inclF, 0.0, 1.5);
+    honey *= mix(1.10, 0.78, depth) * (1.06 - 0.10 * uSeedDensity);
+    float silkWobble = (fbm(q * 2.4 + 1.3) - 0.5) * 0.055;
+    float fiber = sin(p.z * 78.0 + silkWobble * 90.0 + uSeedOffset.z * 20.0);
+    honey *= 1.0 + 0.032 * fiber * clamp(inclF, 0.0, 1.5);
     col = honey * bodyLight * tintMix;
-    vec3 Hstone = normalize(invRot * L1 + invRot * V);
-    float center = clamp(Hstone.x * 0.62, -0.58, 0.58);
-    float s = n.x - center;
-    float sigma = mix(0.085, 0.045, clamp(inclF / 1.6, 0.0, 1.0));
-    float bandCore = exp(-s * s / (2.0 * sigma * sigma));
-    float bandHalo = exp(-s * s / (2.0 * 0.17 * 0.17));
-    // ミルク＆ハニー：帯の光源側が乳白色に、反対側が蜂蜜色に沈む
-    float milk = smoothstep(-0.32, 0.32, s * sign((invRot * L1).x));
-    col *= mix(0.84, 1.12, milk);
-    float bandScale = (0.25 + 0.75 * clamp(inclF, 0.0, 1.3) / 1.3)
-                    * (0.55 + 0.55 * fireF) * uIntScale * (0.45 + 0.55 * ndv);
+    // 曲面上の接線ベクトル（針軸に直交する方向で強烈に集光）
+    vec3 fibAxis = normalize(vec3(1.0, silkWobble * 0.6, silkWobble));
+    vec3 tFib = normalize(fibAxis - n * dot(fibAxis, n));
+    vec3 l1St = normalize(invRot * L1);
+    vec3 l2St = normalize(invRot * L2);
+    vec3 H1 = normalize(l1St + Vst);
+    vec3 H2 = normalize(l2St + Vst);
+    float d1 = dot(H1, tFib);
+    float d2 = dot(H2, tFib);
+    float sigma = mix(0.088, 0.042, clamp(inclF / 1.6, 0.0, 1.0));
+    float bandCore = exp(-(d1 * d1) / (2.0 * sigma * sigma))
+                   + 0.28 * exp(-(d2 * d2) / (2.0 * sigma * sigma * 1.35));
+    float bandHalo = exp(-(d1 * d1) / (2.0 * 0.19 * 0.19));
+    // ミルク＆ハニー：光の帯を境に光源側を乳白寄り、反対側を濃い蜂蜜色へ
+    float side = clamp(d1 * (l1St.x >= 0.0 ? -1.0 : 1.0) * 3.8, -1.0, 1.0);
+    float milkMix = smoothstep(-0.7, 0.7, side);
+    vec3 milkyTone = mix(col, mix(col * 1.24, vec3(0.76, 0.72, 0.62) * bodyLight, 0.36), 0.72);
+    vec3 deepHoney = col * vec3(0.92, 0.72, 0.42);
+    col = mix(deepHoney, milkyTone, milkMix);
+    float bandScale = (0.28 + 0.72 * clamp(inclF, 0.0, 1.3) / 1.3)
+                    * (0.55 + 0.55 * fireF) * uIntScale * (0.42 + 0.58 * ndv);
     if(isBase) bandScale *= 0.10;
-    col += vec3(1.00, 0.97, 0.88) * tintMix
-         * (bandCore * 1.35 + bandHalo * 0.30) * bandScale;
+    col += vec3(1.00, 0.97, 0.89) * tintMix
+         * (bandCore * 1.28 + bandHalo * 0.26) * bandScale;
     float rim = 1.0 - ndv;
-    col += honey * rim * rim * 0.30 * bodyLight;
+    col += honey * rim * rim * 0.28 * bodyLight;
   }
 #endif
 #if defined(SHADE_3)
   else if(mat < 3.5){
-    // ムーンストーン：乳白色の地の内部から青白いシラーが浮かぶ。
-    // シラーの中心は二等分方向で移り、縁では消えて地の曇りだけが残る
-    float mottle = fbm(q * 1.6 + 3.3);
-    vec3 body = mix(vec3(0.34, 0.39, 0.47), vec3(0.55, 0.59, 0.64), mottle);
-    body *= 0.92 + 0.16 * fbm(q * 3.1 + 8.0);
-    body = mix(body, body * vec3(0.82, 0.88, 1.00), (1.0 - depthF) * 0.55);
+    // ムーンストーン：表面クリアコート反射とは別に、屈折ベクトルに対する
+    // 内部単一結晶面のソフトローブ反射（アデュラレッセンス）で沈み込む青白い霞光を作る
+    float mottle = fbm(q * 1.55 + 3.3);
+    vec3 body = mix(vec3(0.16, 0.20, 0.28), vec3(0.40, 0.45, 0.52), mottle);
+    body *= 0.90 + 0.18 * fbm(q * 3.0 + 8.0);
+    body = mix(body, body * vec3(0.76, 0.85, 1.00), (1.0 - depthF) * 0.52);
     float speck = specks(q, 4.2, 0.72, 0.94);
-    body *= 1.0 - 0.10 * speck * patMix;
-    col = body * bodyLight * 1.05 * tintMix;
-    vec2 sc = vec2(Hst.x * 0.58, Hst.z * 0.46);
-    float sd = length((n.xz - sc) * vec2(1.18, 0.86));
-    float schiller = exp(-sd * sd * 3.1) * (0.35 + 0.65 * ndv);
-    vec3 schCol = mix(vec3(0.16, 0.38, 0.95), vec3(0.62, 0.78, 1.00), schiller);
-    col += schCol * schiller * 0.46 * effect * uIntScale * tintMix;
-    col += vec3(0.05, 0.08, 0.14) * pow(1.0 - ndv, 2.0) * bodyLight;
-    glossScale = 0.65;
+    body *= 1.0 - 0.12 * speck * patMix;
+    col = body * bodyLight * 1.04 * tintMix;
+    // 屈折ベクトルに沿って表面下に潜らせた層で内部結晶面法線を評価
+    vec3 dIn = refract(rd, n, 1.0 / uIor);
+    if(dot(dIn, dIn) < 0.01) dIn = -n;
+    vec3 pSub = p + dIn * 0.26;
+    vec3 qSub = uSeedRot * pSub + uSeedOffset;
+    // 単一結晶面の法線：個体ごとにわずかに傾き、低周波で柔らかくうねる
+    vec3 wSub = (vec3(fbm(qSub * 1.6 + 2.1), fbm(qSub * 1.6 + 9.4), fbm(qSub * 1.6 + 15.8)) - 0.5) * 0.18;
+    vec3 mPlane = normalize(vec3(0.12, 0.96, 0.08) + wSub);
+    // 屈折光線と内部結晶面の反射方向を使い、ドーム内の決まった位置でふんわり浮かせる
+    vec3 reflIn = reflect(dIn, n);
+    vec3 l1St = normalize(invRot * L1);
+    vec3 H1 = normalize(l1St - dIn);
+    float align = max(dot(normalize(mix(H1, reflIn, -0.35)), mPlane), 0.0);
+    // 輪郭がぼやけた「月光のような霞光」のローブ（広い裾＋明るい青い芯）
+    float core = pow(align, 11.0);
+    float halo = pow(align, 4.2) * 0.34;
+    float billow = 0.62 + 0.38 * fbm(qSub * 2.2 + 5.2);
+    float subFade = (0.28 + 0.72 * ndv) * (0.40 + 0.60 * depthF);
+    float schiller = (core + halo) * billow * subFade;
+    if(isBase) schiller *= 0.08;
+    // 中心は澄んだロイヤルブルー〜青白、外縁に向けて淡い水色へ溶ける
+    vec3 schCol = mix(vec3(0.12, 0.42, 1.05), vec3(0.72, 0.90, 1.00), smoothstep(0.18, 0.78, core));
+    col += schCol * schiller * 1.15 * effect * (0.45 + 0.55 * patMix) * uIntScale * tintMix;
+    col += vec3(0.06, 0.12, 0.24) * pow(1.0 - ndv, 2.2) * bodyLight;
+    glossScale = 0.78;
   }
 #endif
 #if defined(SHADE_4)
   else if(mat < 4.5){
-    // ラブラドライト：暗い灰青の地に、結晶のドメインごとに向きの違う
-    // 青・緑・金の閃光が面で現れては消える（ラブラドレッセンス）
-    float mottle = fbm(q * 1.9 + 6.1);
-    vec3 body = mix(vec3(0.055, 0.070, 0.095), vec3(0.14, 0.17, 0.20), mottle);
-    body *= 0.85 + 0.35 * fbm(q * 4.0 + 1.7);
-    body += vec3(0.05) * specks(q, 6.0, 0.80, 0.96) * patMix;
-    col = body * bodyLight * 1.35 * tintMix;
-    vec3 ch; vec3 ch2; float edge;
-    vec3 qw = q * 4.3 + 0.85 * (vec3(fbm(q * 2.4), fbm(q * 2.4 + 19.1),
-                                     fbm(q * 2.4 + 37.7)) - 0.5);
-    opalPatch(qw, ch, ch2, edge);
-    vec3 m = normalize(vec3((ch.x - 0.5) * 1.5, 0.55 + 0.65 * ch2.x,
-                            (ch.y - 0.5) * 1.5));
-    float align = clamp(dot(Hseed, m), 0.0, 1.0);
-    vec3 flashCol = mix(vec3(0.05, 0.25, 0.95), vec3(0.02, 0.75, 0.62),
-                        smoothstep(0.25, 0.62, ch2.y));
-    flashCol = mix(flashCol, vec3(0.95, 0.62, 0.12),
-                   smoothstep(0.72, 0.92, ch2.y));
-    float flash = pow(align, 4.0) * smoothstep(0.0, 0.34, edge)
-                * (0.55 + 0.45 * fbm(q * 5.0 + ch.x * 17.0))
-                * (0.30 + 0.70 * ch2.z) * (0.35 + 0.65 * ndv);
-    float flashAlpha = clamp(flash * 0.95 * effect * patMix, 0.0, 0.82);
-    if(isBase) flashAlpha *= 0.10;
-    col = mix(col, flashCol * (0.38 + 0.55 * flash) * uIntScale * tintMix,
-              flashAlpha);
-    col += flashCol * flashAlpha * 0.10 * uIntScale;
+    // ラブラドライト：Weidlich & Wilkie (2009) 近似。
+    // 暗い灰黒の地の中で、広い結晶ドメインのラメラが特定角度でのみ
+    // 金属的な青・青緑・金へとギラッと光る（ステンドグラス風の細分割や黒縁は避ける）
+    float mottle = fbm(q * 1.6 + 6.1);
+    vec3 body = mix(vec3(0.025, 0.032, 0.044), vec3(0.090, 0.108, 0.130), mottle);
+    body *= 0.85 + 0.32 * fbm(q * 3.6 + 1.7);
+    float crackLine = veinLine(q * 1.15 + 2.4, 2.6, 0.65);
+    body *= 1.0 - 0.35 * crackLine * patMix;
+    col = body * bodyLight * 1.28 * tintMix;
+    // 屈折ベクトルでラメラ層を内部サンプリング
+    vec3 dIn = refract(rd, n, 1.0 / uIor);
+    if(dot(dIn, dIn) < 0.01) dIn = -n;
+    vec3 qSub = uSeedRot * (p + dIn * 0.18) + uSeedOffset;
+    // 大きな連続ドメイン：滑らかなノイズでラメラの向きと厚みを空間変調し、
+    // 控えめにドメイン境界を混ぜて天然長石の板状フラッシュにする
+    float domA = fbm(qSub * 1.45 + vec3(1.7, 3.2, 5.1));
+    float domB = fbm(qSub * 1.75 + vec3(8.3, 2.1, 4.4));
+    float domEdge = smoothstep(0.0, 0.18, abs(domA - 0.50) * 2.0) * 0.30 + 0.70;
+    // 微細クラックに沿ってラメラ法線がわずかにずれる
+    vec3 crackPert = (vec3(fbm(qSub * 7.0), fbm(qSub * 7.0 + 7.3), fbm(qSub * 7.0 + 15.1)) - 0.5) * crackLine * 0.22;
+    vec3 mLam = normalize(vec3((domA - 0.5) * 1.05, 0.88 + 0.24 * domB,
+                               (domB - 0.5) * 1.05) + crackPert);
+    // 光学距離差による干渉位相（マゼンタを避けた1次干渉：深い青→シアン→青緑→金）
+    float cosT = clamp(abs(dot(-dIn, mLam)), 0.20, 1.0);
+    float thickU = clamp(domA * 0.45 + domB * 0.55 + (cosT - 0.75) * 0.65, 0.0, 1.0);
+    float opd = mix(240.0, 395.0, thickU);
+    vec3 cBlue = vec3(0.04, 0.24, 1.00);
+    vec3 cTeal = vec3(0.02, 0.82, 0.72);
+    vec3 cGreen = vec3(0.18, 0.88, 0.34);
+    vec3 cGold = vec3(1.00, 0.68, 0.12);
+    vec3 filmCol = mix(cBlue, cTeal, smoothstep(0.12, 0.44, thickU));
+    filmCol = mix(filmCol, cGreen, smoothstep(0.42, 0.68, thickU));
+    filmCol = mix(filmCol, cGold, smoothstep(0.68, 0.94, thickU));
+    // 薄い干渉のうねり（光沢に奥行きを足す）
+    filmCol *= 0.88 + 0.24 * cos(6.28318 * opd / 520.0);
+    // 強い指向性マスク：特定の角度だけで暗い地から金属的に立ち上がる
+    vec3 H1 = normalize(invRot * L1 - dIn);
+    float align = max(dot(H1, mLam), 0.0);
+    float bandWin = smoothstep(0.26, 0.66, domA + (fbm(qSub * 2.8) - 0.5) * 0.25);
+    float flash = pow(align, 7.5) * bandWin * domEdge * (0.45 + 0.55 * fbm(qSub * 3.8 + 4.0))
+                * (0.30 + 0.70 * ndv) * 2.4;
+    float flashAlpha = clamp(flash * effect * patMix, 0.0, 0.92);
+    if(isBase) flashAlpha *= 0.08;
+    vec3 specFlash = filmCol * (0.42 + 0.95 * clamp(flash, 0.0, 1.3)) * uIntScale * tintMix;
+    col = mix(col, specFlash, flashAlpha);
+    // 微細な内部クラック上の鋭い銀色の閃き
+    col += vec3(0.32, 0.38, 0.46) * crackLine * pow(max(dot(H1, n), 0.0), 18.0) * 0.20 * uIntScale * patMix;
+    glossScale = 0.92;
   }
 #endif
 #if defined(SHADE_5)
   else if(mat < 5.5){
-    // スターサファイア：深い青の地に、シルクの反射で6条の光の帯が交差する。
-    // 星の中心は光源と視線で移り、帯は中心から放射状に伸びて先で消える
+    // スターサファイア：60°間隔の3本の結晶接線ベクトルに対する
+    // 直交超異方性反射で、ドーム曲面を滑走する立体的な6条星を描く
     float zone = fbm(q * 1.5 + 4.4);
-    vec3 body = mix(vec3(0.012, 0.035, 0.20), vec3(0.035, 0.10, 0.42), zone);
-    body *= mix(1.10, 0.80, depthF) * (1.05 - 0.10 * uSeedDensity);
+    vec3 body = mix(vec3(0.008, 0.025, 0.16), vec3(0.022, 0.072, 0.34), zone);
+    body *= mix(1.10, 0.78, depthF) * (1.05 - 0.10 * uSeedDensity);
     float silkAmt = 0.5 + 0.5 * sin(p.z * 64.0 + (fbm(q * 2.0) - 0.5) * 7.0);
     body *= 1.0 + 0.05 * silkAmt * patMix;
-    col = body * bodyLight * 1.45 * tintMix;
-    vec2 sc = vec2(Hst.x * 0.52, Hst.z * 0.42);
-    vec2 dv = n.xz - sc;
-    float r = length(dv * vec2(1.0, 0.84));
-    float ang = atan(dv.y, dv.x);
-    float ray = pow(abs(cos(3.0 * ang + 0.52)), 34.0);
-    float star = ray * exp(-r * 2.1) * smoothstep(1.05, 0.20, r);
-    float centerGlow = exp(-r * r * 34.0);
-    float sheen = exp(-r * r * 2.4);
+    col = body * bodyLight * 1.40 * tintMix;
+    // 微弱なシルク揺らぎ（合成石のような完全直線を避ける）
+    float wobble = (fbm(q * 2.2 + 3.7) - 0.5) * 0.032;
+    vec3 l1St = normalize(invRot * L1);
+    vec3 l3St = normalize(invRot * L3);
+    vec3 H1 = normalize(l1St + Vst);
+    vec3 H3 = normalize(l3St + Vst);
+    // 60°間隔の3軸（コランダムの六方晶ルチル針シルク）
+    vec3 ax0 = normalize(vec3(1.0, wobble * 0.5, wobble));
+    vec3 ax1 = normalize(vec3(0.5, wobble * 0.5, 0.8660254 + wobble));
+    vec3 ax2 = normalize(vec3(-0.5, wobble * 0.5, 0.8660254 - wobble));
+    vec3 t0 = normalize(ax0 - n * dot(ax0, n));
+    vec3 t1 = normalize(ax1 - n * dot(ax1, n));
+    vec3 t2 = normalize(ax2 - n * dot(ax2, n));
+    float sigma = mix(0.056, 0.026, clamp(inclF / 1.6, 0.0, 1.0));
+    float inv2s2 = 0.5 / (sigma * sigma);
+    // 主光源L1を主体にくっきり1つの6条星を描き、L3は弱い芯の奥行きだけ添える
+    float a0 = dot(H1, t0); float a1 = dot(H1, t1); float a2 = dot(H1, t2);
+    float b0 = dot(H3, t0); float b1 = dot(H3, t1); float b2 = dot(H3, t2);
+    float rays = exp(-a0 * a0 * inv2s2) + exp(-a1 * a1 * inv2s2) + exp(-a2 * a2 * inv2s2);
+    rays += 0.14 * (exp(-b0 * b0 * inv2s2 * 0.8) + exp(-b1 * b1 * inv2s2 * 0.8) + exp(-b2 * b2 * inv2s2 * 0.8));
+    float halo0 = exp(-a0 * a0 * 22.0) + exp(-a1 * a1 * 22.0) + exp(-a2 * a2 * 22.0);
+    // 3本の光条が交差する星の中心の明るい芯
+    float centerDot = max(dot(H1, n), 0.0);
+    float centerGlow = pow(centerDot, 28.0);
+    float sheen = pow(centerDot, 3.6);
     float starScale = effect * (0.30 + 0.70 * patMix) * uIntScale
-                    * (0.40 + 0.60 * ndv);
+                    * (0.38 + 0.62 * ndv);
     if(isBase) starScale *= 0.08;
-    col += vec3(0.55, 0.65, 0.95) * sheen * 0.06 * starScale;
-    col += vec3(0.88, 0.92, 1.00) * tintMix
-         * (star * 0.72 + centerGlow * 0.55) * starScale;
+    col += vec3(0.45, 0.58, 0.96) * (sheen * 0.06 + halo0 * 0.04) * starScale;
+    col += vec3(0.92, 0.95, 1.00) * tintMix
+         * (rays * 0.68 + centerGlow * 0.65) * starScale;
   }
 #endif
 #if defined(SHADE_6)

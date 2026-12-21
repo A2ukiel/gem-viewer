@@ -3,7 +3,7 @@
  * 既存の凸多面体レイトレーサー（uPlanes[80]）をそのまま使い、
  * 原石形状の生成と平面の削り込み（カット）を行う。
  */
-import { MAX_PLANES, buildRound, buildEmerald, buildPrincess } from './cuts.js?v=20261220-v13';
+import { MAX_PLANES, buildRound, buildEmerald, buildPrincess } from './cuts.js?v=20261221-v14';
 
 function norm3(v) {
   const len = Math.hypot(v[0], v[1], v[2]) || 1;

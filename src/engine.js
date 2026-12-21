@@ -3,10 +3,10 @@
  * 各石種パラメータ・カット・照明・シェーダー・環境マップ・操作は
  * それぞれ独立したモジュールから受け取る。
  */
-import { CUTS, planeDataOf } from './cuts.js?v=20261220-v13';
-import { STONES, MATERIAL_TYPES, MATERIAL_CODE } from './stones.js?v=20261220-v13';
-import { INCLUSION_RECIPES, TRANSPARENT_UNIFIED_INDEX, TRANSPARENT_UNIFIED_RECIPE } from './inclusions.js?v=20261220-v13';
-import { SPECTRAL_RGB, PRESETS, BACKGROUNDS, cloneParams, lerpParams } from './lighting.js?v=20261220-v13';
+import { CUTS, planeDataOf } from './cuts.js?v=20261221-v14';
+import { STONES, MATERIAL_TYPES, MATERIAL_CODE } from './stones.js?v=20261221-v14';
+import { INCLUSION_RECIPES, TRANSPARENT_UNIFIED_INDEX, TRANSPARENT_UNIFIED_RECIPE } from './inclusions.js?v=20261221-v14';
+import { SPECTRAL_RGB, PRESETS, BACKGROUNDS, cloneParams, lerpParams } from './lighting.js?v=20261221-v14';
 import {
   CUSTOM_EFFECTS,
   CUSTOM_PATTERNS,
@@ -16,12 +16,12 @@ import {
   normalizeCustom,
   copyCustomConfig,
   buildCustomStone
-} from './custom.js?v=20261220-v13';
-import { makeIndividual, makeIndividualFromId } from './individual.js?v=20261220-v13';
-import { clamp, numOr, findIndex } from './utils.js?v=20261220-v13';
-import { buildGemFragmentSource } from './shader-loader.js?v=20261220-v13';
-import { createEnvMap } from './env-map.js?v=20261220-v13';
-import { attachControls } from './controls.js?v=20261220-v13';
+} from './custom.js?v=20261221-v14';
+import { makeIndividual, makeIndividualFromId } from './individual.js?v=20261221-v14';
+import { clamp, numOr, findIndex } from './utils.js?v=20261221-v14';
+import { buildGemFragmentSource } from './shader-loader.js?v=20261221-v14';
+import { createEnvMap } from './env-map.js?v=20261221-v14';
+import { attachControls } from './controls.js?v=20261221-v14';
 
 const UNIFORM_NAMES = [
   'uPlanes[0]', 'uRot', 'uAspect', 'uTanHalf', 'uYOffset', 'uDist', 'uDispersion',
