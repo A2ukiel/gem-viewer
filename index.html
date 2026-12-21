@@ -569,7 +569,7 @@
   <div><span class="compare-label-badge" id="compareBadgeA">A: ダイヤモンド</span></div>
   <div><span class="compare-label-badge" id="compareBadgeB">B: ルビー</span></div>
 </div>
-<div class="version">12月21日版14 ・ ムーン/ラブラ/スター/キャッツ強化</div>
+<div class="version">12月21日版16 ・ 新光学(上品)を全宝石の美観モードへ適用</div>
 <div class="hint">ドラッグ／矢印・WASDでX・Y回転（Shift+ドラッグ／Q・EでZ回転）<br>ホイール／＋−で拡大・ダブルクリック／Rでリセット<br>Spaceで停止・[ ]で石種・1–4でカット・Lで照明</div>
 
 <div class="panel" role="group" aria-label="表示の調整">
@@ -883,9 +883,9 @@
 
 <!-- ES Modules 構成（src/ + shaders/）。ビルド不要で GitHub Pages 上で直接動作 -->
 <script type="module">
-import { GemRenderer } from './src/index.js?v=20261221-v14';
-import { createGemLoading } from './src/loading.js?v=20261221-v14';
-import { createCraftSession } from './src/craft.js?v=20261221-v14';
+import { GemRenderer } from './src/index.js?v=20261221-v16';
+import { createGemLoading } from './src/loading.js?v=20261221-v16';
+import { createCraftSession } from './src/craft.js?v=20261221-v16';
 
 (function () {
   'use strict';
@@ -920,13 +920,9 @@ import { createCraftSession } from './src/craft.js?v=20261221-v14';
     if (lbl) lbl.textContent = on ? ' 停止' : ' 再開';
   }
   try {
-    viewer = await GemRenderer.createAsync(canvas, {
-      stone: 'diamond', cut: 'round', lighting: 'spot',
-      fire: 2.6, speed: 0.33, shadowStrength: 1.3, shadowSize: 18,
-      lightIntensity: 2.0, glareStrength: 1.5, inclusion: 1.0, pedestal: false, fitWindow: true,
-      asyncInit: true,
-      shaderVersion: '20261221-v14',
-      onShaderProgress: function (p) {
+    var loadedShaders = await GemRenderer.loadShaders({
+      version: '20261221-v16',
+      onProgress: function (p) {
         var scaled = Math.round((p.pct || 0) * 0.30);
         GemLoading.update({
           mode: 'boot',
@@ -935,7 +931,23 @@ import { createCraftSession } from './src/craft.js?v=20261221-v14';
           pct: scaled,
           autoProgress: false
         });
-      },
+      }
+    });
+    GemLoading.update({
+      mode: 'boot',
+      title: '宝石ビューアを準備中',
+      detail: 'WebGL・光学シェーダーを初期化中…',
+      pct: 32,
+      ceilingPct: 95,
+      autoProgress: true
+    });
+    await new Promise(function (r) { requestAnimationFrame(function () { setTimeout(r, 0); }); });
+    viewer = GemRenderer.create(canvas, {
+      stone: 'diamond', cut: 'round', lighting: 'spot',
+      fire: 2.6, speed: 0.33, shadowStrength: 1.3, shadowSize: 18,
+      lightIntensity: 2.0, glareStrength: 1.5, inclusion: 1.0, pedestal: false, fitWindow: true,
+      asyncInit: true,
+      shaderVersion: '20261221-v16',
       onStateChange: function (st) { syncPause(st.playing); },
       // 非同期コンパイル完了時にキャプションとローディング表示を更新する
       onProgramChange: function (info) {
@@ -962,6 +974,7 @@ import { createCraftSession } from './src/craft.js?v=20261221-v14';
         GemLoading.hide({ force: true });
       }
     });
+    void loadedShaders;
   } catch (err) {
     console.error(err);
   }

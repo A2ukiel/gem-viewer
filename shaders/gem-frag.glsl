@@ -1482,6 +1482,26 @@ void main(){
   } else {
     col = background(vUv * vec2(uAspect, 1.0), rdW);
   }
+  if(uHyperReal > 0.5){
+    if(entry.x >= 0.0){
+      float isOpaque = (uCustom > 0.5 ? uCustomBaseMaterial : uMaterial) >= 0.5 ? 1.0 : 0.0;
+      if(isOpaque > 0.5){
+        // 不透明・半透明石（オパール・真珠・ターコイズ等）は白濁・地色を潰さず、
+        // 高露出(1.90)に対して適切な明るさと締まりへ整える
+        col *= 0.44;
+      } else {
+        // 透明ファセット石・ファンタジーコア（新光学・上品）：
+        // 色相を保ったまま暗部アンカーを深く締め、白黒対比とファイアの純度を引き上げる
+        float pLum = max(dot(col, vec3(0.2126, 0.7152, 0.0722)), 1e-5);
+        float cBase = max(pLum - 0.10, 0.0);
+        float pScale = min((cBase * cBase) / pLum, 8.0);
+        col *= pScale;
+      }
+    } else {
+      // 高露出(1.90)の美観モードでも背景の暗さが忠実モードと揃うよう補正
+      col *= 0.28;
+    }
+  }
   float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
   col = mix(col, vec3(lum), uDesat);
   // 色相保持ガマット圧縮：8波長分光→sRGB変換で生じる負のRGBを輝度方向へ引き戻す

@@ -3,10 +3,10 @@
  * 各石種パラメータ・カット・照明・シェーダー・環境マップ・操作は
  * それぞれ独立したモジュールから受け取る。
  */
-import { CUTS, planeDataOf } from './cuts.js?v=20261221-v14';
-import { STONES, MATERIAL_TYPES, MATERIAL_CODE } from './stones.js?v=20261221-v14';
-import { INCLUSION_RECIPES, TRANSPARENT_UNIFIED_INDEX, TRANSPARENT_UNIFIED_RECIPE } from './inclusions.js?v=20261221-v14';
-import { SPECTRAL_RGB, PRESETS, BACKGROUNDS, cloneParams, lerpParams } from './lighting.js?v=20261221-v14';
+import { CUTS, planeDataOf } from './cuts.js?v=20261221-v16';
+import { STONES, MATERIAL_TYPES, MATERIAL_CODE } from './stones.js?v=20261221-v16';
+import { INCLUSION_RECIPES, TRANSPARENT_UNIFIED_INDEX, TRANSPARENT_UNIFIED_RECIPE } from './inclusions.js?v=20261221-v16';
+import { SPECTRAL_RGB, PRESETS, BACKGROUNDS, cloneParams, lerpParams } from './lighting.js?v=20261221-v16';
 import {
   CUSTOM_EFFECTS,
   CUSTOM_PATTERNS,
@@ -16,12 +16,12 @@ import {
   normalizeCustom,
   copyCustomConfig,
   buildCustomStone
-} from './custom.js?v=20261221-v14';
-import { makeIndividual, makeIndividualFromId } from './individual.js?v=20261221-v14';
-import { clamp, numOr, findIndex } from './utils.js?v=20261221-v14';
-import { buildGemFragmentSource } from './shader-loader.js?v=20261221-v14';
-import { createEnvMap } from './env-map.js?v=20261221-v14';
-import { attachControls } from './controls.js?v=20261221-v14';
+} from './custom.js?v=20261221-v16';
+import { makeIndividual, makeIndividualFromId } from './individual.js?v=20261221-v16';
+import { clamp, numOr, findIndex } from './utils.js?v=20261221-v16';
+import { buildGemFragmentSource } from './shader-loader.js?v=20261221-v16';
+import { createEnvMap } from './env-map.js?v=20261221-v16';
+import { attachControls } from './controls.js?v=20261221-v16';
 
 const UNIFORM_NAMES = [
   'uPlanes[0]', 'uRot', 'uAspect', 'uTanHalf', 'uYOffset', 'uDist', 'uDispersion',
@@ -499,6 +499,9 @@ export function createEngine(canvas, opts, shaders) {
   const uBloomStrengthLoc = gl.getUniformLocation(prog2, 'uBloomStrength');
   const uTonemapLoc = gl.getUniformLocation(prog2, 'uTonemap');
   const uExposureLoc = gl.getUniformLocation(prog2, 'uExposure');
+  const uNeutralKdLoc = gl.getUniformLocation(prog2, 'uNeutralKd');
+  const uGlareLoLoc = gl.getUniformLocation(prog2, 'uGlareLo');
+  const uGlareHiLoc = gl.getUniformLocation(prog2, 'uGlareHi');
 
   let bloomTex = null, bloomFbo = null;
   let blurTexA = null, blurFboA = null, blurTexB = null, blurFboB = null;
@@ -1022,6 +1025,53 @@ export function createEngine(canvas, opts, shaders) {
       && gemPrograms[programKeyFor(compareStoneObj())]
       && gemPrograms[programKeyFor(compareStoneObj())].ready;
 
+    function runBlurAndPost() {
+      const isBeauty = state.tonemap !== 'neutral';
+      if (blurOK) {
+        gl.useProgram(blurProg);
+        gl.enableVertexAttribArray(blurAPos);
+        gl.vertexAttribPointer(blurAPos, 2, gl.FLOAT, false, 0, 0);
+        gl.viewport(0, 0, blurW, blurH);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, blurFboA);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, bloomTex);
+        gl.uniform1i(blurUTex, 0);
+        gl.uniform2f(blurUDir, 1 / blurW, 0);
+        gl.uniform1f(blurUExtract, 1.0);
+        gl.uniform1f(blurUThreshold, isBeauty ? 2.5 : 1.65);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+        gl.bindFramebuffer(gl.FRAMEBUFFER, blurFboB);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, blurTexA);
+        gl.uniform1i(blurUTex, 0);
+        gl.uniform2f(blurUDir, 0, 1 / blurH);
+        gl.uniform1f(blurUExtract, 0.0);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.useProgram(prog2);
+      gl.enableVertexAttribArray(aPos2);
+      gl.vertexAttribPointer(aPos2, 2, gl.FLOAT, false, 0, 0);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, bloomTex);
+      gl.uniform1i(uTexLoc, 0);
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, blurOK ? blurTexB : bloomTex);
+      gl.uniform1i(uBloomTexLoc, 2);
+      gl.uniform2f(uTexelLoc, 1 / canvas.width, 1 / canvas.height);
+      gl.uniform1f(uBloomStrengthLoc, blurOK ? 0.12 * state.glareStrength : 0.0);
+      gl.uniform1f(uTonemapLoc, isBeauty ? 0.0 : 1.0);
+      gl.uniform1f(uExposureLoc, isBeauty ? 1.90 : 0.62);
+      gl.uniform1f(uNeutralKdLoc, isBeauty ? 0.08 : 0.15);
+      gl.uniform1f(uGlareLoLoc, 3.0);
+      gl.uniform1f(uGlareHiLoc, 6.5);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.activeTexture(gl.TEXTURE0);
+    }
+
     function renderScene() {
       const W = canvas.width, H = canvas.height;
       if (!doCompare) {
@@ -1086,49 +1136,8 @@ export function createEngine(canvas, opts, shaders) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, bloomFbo);
       renderScene();
 
-      // 2. 1/2 解像度 分離ガウシアンブルーム（抽出＋水平 → 垂直）
-      if (blurOK) {
-        gl.useProgram(blurProg);
-        gl.enableVertexAttribArray(blurAPos);
-        gl.vertexAttribPointer(blurAPos, 2, gl.FLOAT, false, 0, 0);
-        gl.viewport(0, 0, blurW, blurH);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, blurFboA);
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, bloomTex);
-        gl.uniform1i(blurUTex, 0);
-        gl.uniform2f(blurUDir, 1 / blurW, 0);
-        gl.uniform1f(blurUExtract, 1.0);
-        gl.uniform1f(blurUThreshold, 1.65);
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
-
-        gl.bindFramebuffer(gl.FRAMEBUFFER, blurFboB);
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, blurTexA);
-        gl.uniform1i(blurUTex, 0);
-        gl.uniform2f(blurUDir, 0, 1 / blurH);
-        gl.uniform1f(blurUExtract, 0.0);
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
-      }
-
-      // 3. FXAA + ブルーム合成 + AgX (Punchy) / Khronos PBR Neutral + sRGB
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      gl.viewport(0, 0, canvas.width, canvas.height);
-      gl.useProgram(prog2);
-      gl.enableVertexAttribArray(aPos2);
-      gl.vertexAttribPointer(aPos2, 2, gl.FLOAT, false, 0, 0);
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, bloomTex);
-      gl.uniform1i(uTexLoc, 0);
-      gl.activeTexture(gl.TEXTURE2);
-      gl.bindTexture(gl.TEXTURE_2D, blurOK ? blurTexB : bloomTex);
-      gl.uniform1i(uBloomTexLoc, 2);
-      gl.uniform2f(uTexelLoc, 1 / canvas.width, 1 / canvas.height);
-      gl.uniform1f(uBloomStrengthLoc, blurOK ? 0.12 * state.glareStrength : 0.0);
-      const isNeutral = state.tonemap === 'neutral';
-      gl.uniform1f(uTonemapLoc, isNeutral ? 1.0 : 0.0);
-      gl.uniform1f(uExposureLoc, isNeutral ? 0.62 : 0.80);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-      gl.activeTexture(gl.TEXTURE0);
+      // 2-3. 分離ブルーム＋極細スターグレア＋トーンマップ（美観=新光学上品 / 忠実=Neutral）
+      runBlurAndPost();
     } else {
       renderScene();
     }

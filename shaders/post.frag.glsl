@@ -4,8 +4,11 @@ uniform sampler2D uTex;
 uniform sampler2D uBloomTex;
 uniform vec2 uTexel;
 uniform float uBloomStrength;
-uniform float uTonemap;   // 0.0 = AgX (Punchy), 1.0 = Khronos PBR Neutral
+uniform float uTonemap;   // 0.0 = 美観（新光学・上品）, 1.0 = 忠実（Khronos PBR Neutral）
 uniform float uExposure;
+uniform float uNeutralKd;
+uniform float uGlareLo;
+uniform float uGlareHi;
 
 // 色相保持の負値ガマット圧縮（sRGB色域外）
 vec3 gamutCompress(vec3 col){
@@ -90,7 +93,7 @@ vec3 agxPunchy(vec3 col){
 // Khronos PBR Neutral Tone Mapper（公式13行：色忠実モード）
 vec3 pbrNeutral(vec3 color){
   const float startCompression = 0.8 - 0.04;
-  const float desaturation = 0.15;
+  float desaturation = uNeutralKd > 0.0 ? uNeutralKd : 0.15;
   float x = min(color.r, min(color.g, color.b));
   float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
   color -= offset;
@@ -115,7 +118,7 @@ vec3 linearToSrgb(vec3 c){
 vec3 glareTap(vec2 uv){
   vec3 c = max(texture2D(uBloomTex, uv).rgb, vec3(0.0));
   float mx = max(max(c.r, c.g), c.b);
-  float w = smoothstep(0.65, 2.8, mx);
+  float w = smoothstep(uGlareLo, uGlareHi, mx);
   return c * w;
 }
 vec3 starGlare(vec2 uv){
@@ -130,19 +133,49 @@ vec3 starGlare(vec2 uv){
   return g * 0.16;
 }
 
+// 極細スターグレア（新光学モード用）：ぼかし済みuBloomTexではなく
+// フル解像度HDR（uTex）から高閾値の閃光点だけを拾い、1px幅の鋭い±45°光芒を描く
+vec3 glareTapFull(vec2 uv){
+  vec3 c = min(max(texture2D(uTex, uv).rgb, vec3(0.0)), vec3(14.0));
+  float mx = max(max(c.r, c.g), c.b);
+  float w = smoothstep(uGlareLo, uGlareHi, mx);
+  return c * w;
+}
+vec3 starGlareCrisp(vec2 uv){
+  vec2 d1 = vec2(1.0, 1.0) * uTexel * 0.72;
+  vec2 d2 = vec2(1.0, -1.0) * uTexel * 0.72;
+  vec3 g = vec3(0.0);
+  // 1px以下ピッチで連続サンプリングし、途切れのない極細の±45°光芒を描く
+  for(int i = 1; i <= 10; i++){
+    float fi = float(i);
+    float fall = exp(-fi * 0.26);
+    g += (glareTapFull(uv + d1 * fi) + glareTapFull(uv - d1 * fi)
+        + glareTapFull(uv + d2 * fi) + glareTapFull(uv - d2 * fi)) * fall;
+  }
+  return g * 0.038;
+}
+
 void main(){
   vec3 hdr = fxaa(vUv);
+  if(uTonemap < 0.5){
+    // 美観モード（全宝石共通・新光学・上品）：
+    // 先に露出を適用してから極小ブルームと1px光芒を加算し、uExposureによる靄の増幅を防ぐ。
+    // 色相シフトゼロの Khronos PBR Neutral (Kd=0.08) でファイアの彩度を保つ
+    hdr = gamutCompress(hdr * uExposure);
+    if(uBloomStrength > 0.001){
+      vec3 bloom = max(texture2D(uBloomTex, vUv).rgb, vec3(0.0));
+      hdr += bloom * (uBloomStrength * 0.22);
+      hdr += starGlareCrisp(vUv) * (uBloomStrength * 2.2);
+    }
+    vec3 mapped = pbrNeutral(gamutCompress(hdr));
+    gl_FragColor = vec4(linearToSrgb(mapped), 1.0);
+    return;
+  }
+  // 忠実モード：スターグレアを切り、丸いブルームのみ控えめに添える
   if(uBloomStrength > 0.001){
     vec3 bloom = max(texture2D(uBloomTex, vUv).rgb, vec3(0.0));
-    if(uTonemap > 0.5){
-      // 忠実モード：スターグレアを切り、丸いブルームのみ控えめに添える
-      hdr += bloom * (uBloomStrength * 0.45);
-    } else {
-      // AgX美観モード：ブルーム＋高閾値の極薄スターグレア
-      hdr += (bloom + starGlare(vUv)) * uBloomStrength;
-    }
+    hdr += bloom * (uBloomStrength * 0.45);
   }
   hdr = gamutCompress(hdr * uExposure);
-  vec3 mapped = uTonemap > 0.5 ? pbrNeutral(hdr) : agxPunchy(hdr);
-  gl_FragColor = vec4(linearToSrgb(mapped), 1.0);
+  gl_FragColor = vec4(linearToSrgb(pbrNeutral(hdr)), 1.0);
 }

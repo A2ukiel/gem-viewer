@@ -3,7 +3,7 @@
  * 左ドラッグ／ピンチ／ホイール（トラックパッド対応）／ダブルクリック／
  * 矢印・WASD・+/-・Space・R を扱い、視点・再生状態の変化を通知する。
  */
-import { clamp } from './utils.js?v=20261221-v14';
+import { clamp } from './utils.js?v=20261221-v16';
 
 export function attachControls(canvas, state, hooks) {
   const {
